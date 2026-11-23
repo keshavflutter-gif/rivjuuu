@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rivjuuu/core/routes/app_router.dart';
+import 'package:rivjuuu/core/storage/token_storage_service.dart';
 import 'package:rivjuuu/features/profile/view/profile_page.dart';
 import 'package:rivjuuu/features/rewards/view/my_rewards_page.dart';
 import 'package:rivjuuu/features/rewards/widgets/reward_redeem_bottom_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    TokenStorageService.resetForTesting();
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('MyRewardsPage renders matching my-rewards.html reference design',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);

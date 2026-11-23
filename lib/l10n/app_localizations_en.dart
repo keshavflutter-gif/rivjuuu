@@ -860,4 +860,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tapAgainToExit => 'Tap again to exit';
+
+  @override
+  String get noInternetTitle => 'No Internet Connection';
+
+  @override
+  String get noInternetDescription =>
+      'Please check your network settings and try again.';
+
+  @override
+  String get tryAgain => 'Try again';
+
+  @override
+  String get stillOffline =>
+      'Still offline. Please check your internet connection.';
 }

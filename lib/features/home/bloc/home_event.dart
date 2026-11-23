@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:equatable/equatable.dart';
 
 abstract class HomeEvent extends Equatable {
@@ -8,7 +9,31 @@ abstract class HomeEvent extends Equatable {
 }
 
 class HomeLoaded extends HomeEvent {
-  const HomeLoaded();
+  final String? locale;
+
+  const HomeLoaded({this.locale});
+
+  @override
+  List<Object?> get props => [locale];
+}
+
+class HomeRefreshed extends HomeEvent {
+  final Completer<void>? completer;
+  final String? locale;
+
+  const HomeRefreshed({this.completer, this.locale});
+
+  @override
+  List<Object?> get props => [locale];
+}
+
+class HomeCategoriesRefreshRequested extends HomeEvent {
+  final String? locale;
+
+  const HomeCategoriesRefreshRequested({this.locale});
+
+  @override
+  List<Object?> get props => [locale];
 }
 
 class HomeNavChanged extends HomeEvent {
@@ -37,4 +62,3 @@ class HomeGiveawayJoinToggled extends HomeEvent {
   @override
   List<Object?> get props => [giveawayId];
 }
-

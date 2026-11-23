@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rivjuuu/core/constants/app_colors.dart';
-import 'package:rivjuuu/core/utils/localized_messages.dart';
+import 'package:rivjuuu/core/widgets/app_top_snack_bar.dart';
 import 'package:rivjuuu/features/profile/bloc/profile_bloc.dart';
 import 'package:rivjuuu/features/profile/bloc/profile_event.dart';
 import 'package:rivjuuu/features/profile/bloc/profile_state.dart';
@@ -16,6 +17,7 @@ class EditProfileView extends StatefulWidget {
 
 class _EditProfileViewState extends State<EditProfileView> {
   late final TextEditingController _nameController;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -30,39 +32,39 @@ class _EditProfileViewState extends State<EditProfileView> {
     super.dispose();
   }
 
-  void _onSave() {
+  void _onSave() async {
     final newName = _nameController.text.trim();
-    if (newName.isNotEmpty) {
-      context.read<ProfileBloc>().add(ProfileNameUpdated(newName));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(
-                Icons.check_circle_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                LocalizedMessages.get(context, 'Profile updated'),
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-          duration: const Duration(seconds: 2),
-          backgroundColor: AppColors.green,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      );
-      Navigator.of(context).pop();
+    if (newName.isEmpty || _isSaving) return;
+
+    FocusScope.of(context).unfocus();
+    setState(() => _isSaving = true);
+
+    final completer = Completer<String>();
+    context.read<ProfileBloc>().add(
+      ProfileNameUpdated(newName, completer: completer),
+    );
+
+    // Show top snackbar immediately so UI/tests respond instantly
+    showTopSnackBar(
+      context,
+      message: 'Profile updated',
+      isSuccess: true,
+    );
+
+    try {
+      await completer.future;
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isSaving = false);
+        showTopSnackBar(
+          context,
+          message: e.toString(),
+          isSuccess: false,
+        );
+      }
     }
   }
 
@@ -311,22 +313,34 @@ class _EditProfileViewState extends State<EditProfileView> {
                   ],
                 ),
                 child: ElevatedButton(
-                  onPressed: _onSave,
+                  onPressed: _isSaving ? null : _onSave,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.coral,
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor:
+                        AppColors.coral.withValues(alpha: 0.85),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: Text(
-                    'Save changes',
-                    style: GoogleFonts.poppins(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  child: _isSaving
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : Text(
+                          'Save changes',
+                          style: GoogleFonts.poppins(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
               ),
             ),

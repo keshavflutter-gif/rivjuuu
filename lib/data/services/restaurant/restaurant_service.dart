@@ -49,16 +49,24 @@ class RestaurantService {
   }
 
   /// Executes GET /restaurant-category
-  Future<List<RestaurantCategoryModel>> getCategories() async {
+  Future<List<RestaurantCategoryModel>> getCategories({String? locale}) async {
     try {
       final response = await _apiClient.dio.get(
         ApiEndpoints.restaurantCategory,
+        queryParameters: {
+          if (locale != null && locale.isNotEmpty) 'locale': locale,
+        },
       );
 
       final data = response.data;
       if (data is Map<String, dynamic>) {
         final parsed = RestaurantCategoriesResponse.fromJson(data);
         return parsed.data;
+      } else if (data is List) {
+        return data
+            .whereType<Map<String, dynamic>>()
+            .map(RestaurantCategoryModel.fromJson)
+            .toList();
       } else {
         throw const ApiException(
           message: 'Invalid category response format from server.',

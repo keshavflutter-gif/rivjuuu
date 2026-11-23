@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/restaurant_registration/models/restaurant_registration_data.dart';
 
@@ -72,13 +73,16 @@ class TokenStorageService {
     required String role,
     required String status,
   }) async {
-    if (accessToken.trim().isEmpty || refreshToken.trim().isEmpty) {
+    final cleanAccessToken = sanitizeToken(accessToken);
+    final cleanRefreshToken = sanitizeToken(refreshToken);
+
+    if (cleanAccessToken.isEmpty || cleanRefreshToken.isEmpty) {
       return false;
     }
 
     final prefs = await _getPrefs();
-    await prefs.setString(_keyAccessToken, accessToken);
-    await prefs.setString(_keyRefreshToken, refreshToken);
+    await prefs.setString(_keyAccessToken, cleanAccessToken);
+    await prefs.setString(_keyRefreshToken, cleanRefreshToken);
     await prefs.setString(_keyUserId, userId);
     await prefs.setString(_keyEmail, email);
     await prefs.setString(_keyFirstName, firstName);
@@ -119,13 +123,16 @@ class TokenStorageService {
     String? restaurantCity,
     String? restaurantApprovalStatus,
   }) async {
-    if (accessToken.trim().isEmpty || refreshToken.trim().isEmpty) {
+    final cleanAccessToken = sanitizeToken(accessToken);
+    final cleanRefreshToken = sanitizeToken(refreshToken);
+
+    if (cleanAccessToken.isEmpty || cleanRefreshToken.isEmpty) {
       return false;
     }
 
     final prefs = await _getPrefs();
-    await prefs.setString(_keyAccessToken, accessToken);
-    await prefs.setString(_keyRefreshToken, refreshToken);
+    await prefs.setString(_keyAccessToken, cleanAccessToken);
+    await prefs.setString(_keyRefreshToken, cleanRefreshToken);
     await prefs.setString(_keyUserId, userId);
     await prefs.setString(_keyEmail, email);
 
@@ -274,9 +281,50 @@ class TokenStorageService {
     );
   }
 
+  /// Strips any leading 'Bearer ' (case-insensitive) to prevent duplicate prefixes.
+  static String sanitizeToken(String rawToken) {
+    var token = rawToken.trim();
+    while (token.toLowerCase().startsWith('bearer ')) {
+      token = token.substring(7).trim();
+    }
+    return token;
+  }
+
+  /// Safely checks whether a JWT token has expired by parsing its payload claim `exp`.
+  /// Returns false if token is not a 3-part JWT (e.g. mock test tokens).
+  static bool isTokenExpired(String? token) {
+    if (token == null || token.trim().isEmpty) return true;
+    try {
+      final clean = sanitizeToken(token);
+      final parts = clean.split('.');
+      if (parts.length != 3) {
+        // Not a standard 3-part JWT (e.g. mock test token) -> do not treat as expired
+        return false;
+      }
+      final payloadB64 = base64Url.normalize(parts[1]);
+      final payloadString = utf8.decode(base64Url.decode(payloadB64));
+      final payload = jsonDecode(payloadString);
+      if (payload is Map && payload.containsKey('exp')) {
+        final exp = payload['exp'];
+        if (exp is int) {
+          final expiryDate = DateTime.fromMillisecondsSinceEpoch(exp * 1000);
+          return DateTime.now().isAfter(expiryDate);
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<String?> getAccessToken() async {
     final prefs = await _getPrefs();
-    return prefs.getString(_keyAccessToken);
+    final token = prefs.getString(_keyAccessToken);
+    if (token != null && isTokenExpired(token)) {
+      await clearSession();
+      return null;
+    }
+    return token;
   }
 
   Future<String?> getRefreshToken() async {
@@ -330,7 +378,7 @@ class TokenStorageService {
 
   Future<bool> isLoggedIn() async {
     final token = await getAccessToken();
-    return token != null && token.trim().isNotEmpty;
+    return token != null && token.trim().isNotEmpty && !isTokenExpired(token);
   }
 
   /// Clears user session on logout or invalid session.

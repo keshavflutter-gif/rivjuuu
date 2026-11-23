@@ -64,9 +64,13 @@ import '../../features/restaurant_profile/view/restaurant_profile_manage_page.da
 import '../../features/restaurant_profile/view/restaurant_notifications_page.dart';
 import '../../features/restaurant_scanner/view/restaurant_scanner_page.dart';
 import '../../features/restaurant_scanner/view/restaurant_scan_result_page.dart';
+import '../../features/network/view/no_internet_page.dart';
 
 class AppRoutes {
   const AppRoutes._();
+
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
 
   static const String splash = '/';
   static const String language = '/language';
@@ -131,6 +135,7 @@ class AppRoutes {
   static const String restaurantNotifications = '/restaurant-notifications';
   static const String restaurantScanner = '/restaurant-scanner';
   static const String restaurantScanResult = '/restaurant-scan-result';
+  static const String noInternet = '/no-internet';
 
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
@@ -1118,6 +1123,11 @@ class AppRoutes {
             );
             return SlideTransition(position: offsetAnim, child: child);
           },
+        );
+      case noInternet:
+        return MaterialPageRoute<void>(
+          builder: (_) => const NoInternetPage(),
+          settings: settings,
         );
       default:
         return MaterialPageRoute<void>(

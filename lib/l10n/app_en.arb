@@ -305,5 +305,9 @@
   "activeCouponsTab": "Active · 4",
   "scheduledCouponsTab": "Scheduled · 1",
   "expiredCouponsTab": "Expired / inactive",
-  "tapAgainToExit": "Tap again to exit"
+  "tapAgainToExit": "Tap again to exit",
+  "noInternetTitle": "No Internet Connection",
+  "noInternetDescription": "Please check your network settings and try again.",
+  "tryAgain": "Try again",
+  "stillOffline": "Still offline. Please check your internet connection."
 }

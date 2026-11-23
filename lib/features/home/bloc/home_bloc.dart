@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/constants/app_assets.dart';
+import '../../../data/repositories/category/category_repository.dart';
 import '../models/category_model.dart';
 import '../models/restaurant_model.dart';
 import '../models/hot_offer_model.dart';
@@ -8,8 +9,14 @@ import 'home_event.dart';
 import 'home_state.dart';
 
 class HomeBloc extends Bloc<HomeEvent, HomeState> {
-  HomeBloc() : super(const HomeState()) {
+  final CategoryRepository _categoryRepository;
+
+  HomeBloc({CategoryRepository? categoryRepository})
+      : _categoryRepository = categoryRepository ?? DefaultCategoryRepository(),
+        super(const HomeState(isLoading: true)) {
     on<HomeLoaded>(_onHomeLoaded);
+    on<HomeRefreshed>(_onHomeRefreshed);
+    on<HomeCategoriesRefreshRequested>(_onCategoriesRefreshRequested);
     on<HomeNavChanged>(_onHomeNavChanged);
     on<HomeFavoriteToggled>(_onHomeFavoriteToggled);
     on<HomeGiveawayJoinToggled>(_onHomeGiveawayJoinToggled);
@@ -17,16 +24,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     add(const HomeLoaded());
   }
 
-  void _onHomeLoaded(HomeLoaded event, Emitter<HomeState> emit) {
+  Future<void> _onHomeLoaded(HomeLoaded event, Emitter<HomeState> emit) async {
     emit(state.copyWith(
-      categories: const [
-        CategoryModel(title: 'Pizza', imagePath: AppAssets.pizza),
-        CategoryModel(title: 'Burgers', imagePath: AppAssets.burger),
-        CategoryModel(title: 'Asian', imagePath: AppAssets.sushi),
-        CategoryModel(title: 'Indian', imagePath: AppAssets.indian),
-        CategoryModel(title: 'Desserts', imagePath: AppAssets.dessert),
-        CategoryModel(title: 'Café', imagePath: AppAssets.coffee),
-      ],
+      isLoading: true,
+      isCategoriesLoading: true,
+      categoriesError: null,
       nearbyRestaurants: const [
         RestaurantModel(
           id: 'nearby-1',
@@ -136,6 +138,68 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
         ),
       ],
     ));
+
+    await _fetchCategories(emit, locale: event.locale);
+  }
+
+  Future<void> _onHomeRefreshed(
+    HomeRefreshed event,
+    Emitter<HomeState> emit,
+  ) async {
+    try {
+      final categories = await _categoryRepository.getCategories(locale: event.locale);
+      final liveCategories = categories
+          .map((c) => CategoryModel.fromRestaurantCategory(c, localeCode: event.locale))
+          .toList();
+      emit(state.copyWith(
+        categories: liveCategories,
+        isCategoriesLoading: false,
+        isLoading: false,
+        categoriesError: null,
+      ));
+    } catch (e) {
+      emit(state.copyWith(
+        isCategoriesLoading: false,
+        isLoading: false,
+        categoriesError: e.toString(),
+      ));
+    } finally {
+      if (event.completer != null && !event.completer!.isCompleted) {
+        event.completer!.complete();
+      }
+    }
+  }
+
+  Future<void> _onCategoriesRefreshRequested(
+    HomeCategoriesRefreshRequested event,
+    Emitter<HomeState> emit,
+  ) async {
+    emit(state.copyWith(isCategoriesLoading: true, categoriesError: null));
+    await _fetchCategories(emit, locale: event.locale);
+  }
+
+  Future<void> _fetchCategories(
+    Emitter<HomeState> emit, {
+    String? locale,
+  }) async {
+    try {
+      final categories = await _categoryRepository.getCategories(locale: locale);
+      final liveCategories = categories
+          .map((c) => CategoryModel.fromRestaurantCategory(c, localeCode: locale))
+          .toList();
+      emit(state.copyWith(
+        categories: liveCategories,
+        isCategoriesLoading: false,
+        isLoading: false,
+        categoriesError: null,
+      ));
+    } catch (e) {
+      emit(state.copyWith(
+        isCategoriesLoading: false,
+        isLoading: false,
+        categoriesError: e.toString(),
+      ));
+    }
   }
 
   void _onHomeNavChanged(HomeNavChanged event, Emitter<HomeState> emit) {
@@ -180,4 +244,3 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     emit(state.copyWith(giveaways: updatedGw));
   }
 }
-

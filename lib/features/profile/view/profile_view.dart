@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,6 +8,7 @@ import 'package:rivjuuu/core/routes/app_router.dart';
 import 'package:rivjuuu/core/widgets/feather_award_icon.dart';
 import 'package:rivjuuu/features/home/widgets/home_bottom_nav_widget.dart';
 import 'package:rivjuuu/features/profile/bloc/profile_bloc.dart';
+import 'package:rivjuuu/features/profile/bloc/profile_event.dart';
 import 'package:rivjuuu/features/profile/bloc/profile_state.dart';
 import 'package:rivjuuu/features/profile/widgets/profile_header_widget.dart';
 import 'package:rivjuuu/features/profile/widgets/profile_menu_group_widget.dart';
@@ -105,14 +107,34 @@ class _ProfileViewState extends State<ProfileView> {
             Expanded(
               child: BlocBuilder<ProfileBloc, ProfileState>(
                 builder: (context, state) {
+                  if (state.isLoading) {
+                    return const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.coral,
+                      ),
+                    );
+                  }
+
                   final profile = state.profile;
 
-                  return SingleChildScrollView(
-                    key: const PageStorageKey<String>('customer_profile_scroll_view'),
-                    controller: _scrollController,
-                    physics: const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.only(bottom: 24),
-                    child: Column(
+                  return RefreshIndicator(
+                    color: AppColors.coral,
+                    backgroundColor: Colors.white,
+                    onRefresh: () async {
+                      final completer = Completer<void>();
+                      context.read<ProfileBloc>().add(
+                            ProfileRefreshed(completer: completer),
+                          );
+                      await completer.future;
+                    },
+                    child: SingleChildScrollView(
+                      key: const PageStorageKey<String>('customer_profile_scroll_view'),
+                      controller: _scrollController,
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: ClampingScrollPhysics(),
+                      ),
+                      padding: const EdgeInsets.only(bottom: 24),
+                      child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         // User Header Card
@@ -236,8 +258,9 @@ class _ProfileViewState extends State<ProfileView> {
                         ),
                       ],
                     ),
-                  );
-                },
+                  ),
+                );
+              },
               ),
             ),
           ],

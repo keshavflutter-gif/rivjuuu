@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/constants/app_assets.dart';
 import '../../../core/constants/app_colors.dart';
 
 class HomeCategoryChipWidget extends StatelessWidget {
@@ -16,6 +17,9 @@ class HomeCategoryChipWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isNetwork =
+        imagePath.startsWith('http://') || imagePath.startsWith('https://');
+
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -27,11 +31,26 @@ class HomeCategoryChipWidget extends StatelessWidget {
               height: 68,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
-                image: DecorationImage(
-                  image: AssetImage(imagePath),
-                  fit: BoxFit.cover,
-                ),
+                color: AppColors.cardBg,
               ),
+              clipBehavior: Clip.antiAlias,
+              child: isNetwork
+                  ? Image.network(
+                      imagePath,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Image.asset(
+                        AppAssets.bowl,
+                        fit: BoxFit.cover,
+                      ),
+                    )
+                  : Image.asset(
+                      imagePath.isNotEmpty ? imagePath : AppAssets.bowl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Image.asset(
+                        AppAssets.bowl,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
             ),
             const SizedBox(height: 6),
             Text(
@@ -51,4 +70,3 @@ class HomeCategoryChipWidget extends StatelessWidget {
     );
   }
 }
-

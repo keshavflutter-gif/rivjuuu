@@ -874,4 +874,18 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get tapAgainToExit => 'A kilépéshez koppints még egyszer';
+
+  @override
+  String get noInternetTitle => 'Nincs internetkapcsolat';
+
+  @override
+  String get noInternetDescription =>
+      'Kérjük, ellenőrizd a hálózati beállításokat és próbáld újra.';
+
+  @override
+  String get tryAgain => 'Próbáld újra';
+
+  @override
+  String get stillOffline =>
+      'Még mindig nincs kapcsolat. Kérjük, ellenőrizd az internetet.';
 }

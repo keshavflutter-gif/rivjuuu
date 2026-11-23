@@ -39,15 +39,35 @@ class ProfileHeaderWidget extends StatelessWidget {
                 ),
               ],
             ),
-            child: Center(
-              child: Text(
-                profile.initials,
-                style: GoogleFonts.poppins(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFFFE552E),
-                ),
-              ),
+            child: ClipOval(
+              child: profile.avatarUrl != null &&
+                      profile.avatarUrl!.trim().isNotEmpty
+                  ? Image.network(
+                      profile.avatarUrl!,
+                      fit: BoxFit.cover,
+                      width: 60,
+                      height: 60,
+                      errorBuilder: (context, error, stackTrace) => Center(
+                        child: Text(
+                          profile.initials,
+                          style: GoogleFonts.poppins(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFFFE552E),
+                          ),
+                        ),
+                      ),
+                    )
+                  : Center(
+                      child: Text(
+                        profile.initials,
+                        style: GoogleFonts.poppins(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFFFE552E),
+                        ),
+                      ),
+                    ),
             ),
           ),
           const SizedBox(width: 14),

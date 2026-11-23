@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import '../../../core/constants/app_assets.dart';
 
 class RestaurantCategoryModel extends Equatable {
   final String id;
@@ -11,6 +12,7 @@ class RestaurantCategoryModel extends Equatable {
   final List<CategoryTranslation>? translations;
   final String? createdAt;
   final String? updatedAt;
+  final String? imageUrl;
 
   const RestaurantCategoryModel({
     required this.id,
@@ -23,15 +25,23 @@ class RestaurantCategoryModel extends Equatable {
     this.translations,
     this.createdAt,
     this.updatedAt,
+    this.imageUrl,
   });
 
   factory RestaurantCategoryModel.fromJson(Map<String, dynamic> json) {
+    final img = json['imageUrl'] as String? ??
+        json['image'] as String? ??
+        json['heroImage'] as String? ??
+        json['icon'] as String? ??
+        json['iconUrl'] as String?;
+
     return RestaurantCategoryModel(
       id: json['id'] as String? ?? '',
       slug: json['slug'] as String? ?? '',
-      name: json['name'] as String? ?? '',
-      description: json['description'] as String?,
+      name: json['name'] as String? ?? json['rawName'] as String? ?? '',
+      description: json['description'] as String? ?? json['rawDescription'] as String?,
       status: json['status'] as String?,
+      imageUrl: img,
       sortOrder: json['sortOrder'] is int
           ? json['sortOrder'] as int
           : int.tryParse(json['sortOrder']?.toString() ?? ''),
@@ -61,7 +71,62 @@ class RestaurantCategoryModel extends Equatable {
         'translations': translations!.map((t) => t.toJson()).toList(),
       if (createdAt != null) 'createdAt': createdAt,
       if (updatedAt != null) 'updatedAt': updatedAt,
+      if (imageUrl != null) 'imageUrl': imageUrl,
     };
+  }
+
+  String get defaultAssetImage {
+    final lower = name.trim().toLowerCase();
+    final slugLower = slug.trim().toLowerCase();
+    if (lower.contains('pizza') || slugLower.contains('pizza')) {
+      return AppAssets.pizza;
+    }
+    if (lower.contains('burger') || slugLower.contains('burger')) {
+      return AppAssets.burger;
+    }
+    if (lower.contains('italian') ||
+        slugLower.contains('italian') ||
+        lower.contains('pasta')) {
+      return AppAssets.pasta;
+    }
+    if (lower.contains('asian') ||
+        slugLower.contains('asian') ||
+        lower.contains('sushi')) {
+      return AppAssets.sushi;
+    }
+    if (lower.contains('indian') || slugLower.contains('indian')) {
+      return AppAssets.indian;
+    }
+    if (lower.contains('dessert') ||
+        slugLower.contains('dessert') ||
+        lower.contains('sweet')) {
+      return AppAssets.dessert;
+    }
+    if (lower.contains('coffee') ||
+        slugLower.contains('coffee') ||
+        lower.contains('cafe')) {
+      return AppAssets.coffee;
+    }
+    if (lower.contains('healthy') ||
+        slugLower.contains('healthy') ||
+        lower.contains('salad')) {
+      return AppAssets.healthy;
+    }
+    if (lower.contains('grill') ||
+        slugLower.contains('grill') ||
+        lower.contains('bbq')) {
+      return AppAssets.grill;
+    }
+    if (lower.contains('ramen') || slugLower.contains('ramen')) {
+      return AppAssets.ramen;
+    }
+    if (lower.contains('ribs') ||
+        slugLower.contains('ribs') ||
+        lower.contains('hungarian') ||
+        slugLower.contains('hungarian')) {
+      return AppAssets.ribs;
+    }
+    return AppAssets.bowl;
   }
 
   String localizedName(String localeCode) {
@@ -182,6 +247,7 @@ class RestaurantCategoryModel extends Equatable {
         translations,
         createdAt,
         updatedAt,
+        imageUrl,
       ];
 }
 
@@ -240,13 +306,26 @@ class RestaurantCategoriesResponse extends Equatable {
   bool get isSuccess => success == 1;
 
   factory RestaurantCategoriesResponse.fromJson(Map<String, dynamic> json) {
-    final list = json['data'] is List ? json['data'] as List : [];
+    List rawList = [];
+    if (json['data'] is List) {
+      rawList = json['data'] as List;
+    } else if (json['data'] is Map<String, dynamic>) {
+      final dataMap = json['data'] as Map<String, dynamic>;
+      if (dataMap['categories'] is List) {
+        rawList = dataMap['categories'] as List;
+      } else if (dataMap['data'] is List) {
+        rawList = dataMap['data'] as List;
+      }
+    } else if (json['categories'] is List) {
+      rawList = json['categories'] as List;
+    }
+
     return RestaurantCategoriesResponse(
       success: json['success'] is int
           ? json['success'] as int
           : int.tryParse(json['success']?.toString() ?? '0') ?? 0,
       message: json['message'] as String? ?? '',
-      data: list
+      data: rawList
           .whereType<Map<String, dynamic>>()
           .map(RestaurantCategoryModel.fromJson)
           .toList(),

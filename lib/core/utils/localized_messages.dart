@@ -160,6 +160,8 @@ class LocalizedMessages {
         return l10n.genericError;
 
       case 'profile updated':
+      case 'profile updated successfully':
+      case 'customer profile updated successfully':
         return l10n.profileUpdated;
 
       default:

@@ -2,12 +2,13 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'api_endpoints.dart';
+import 'auth_interceptor.dart';
 
 class ApiClient {
   static ApiClient? _instance;
   late final Dio _dio;
 
-  ApiClient._internal({Dio? customDio}) {
+  ApiClient._internal({Dio? customDio, AuthInterceptor? customAuthInterceptor}) {
     _dio = customDio ??
         Dio(
           BaseOptions(
@@ -23,12 +24,16 @@ class ApiClient {
           ),
         );
 
+    _dio.interceptors.add(customAuthInterceptor ?? AuthInterceptor());
     _dio.interceptors.add(_createLoggingInterceptor());
   }
 
-  factory ApiClient({Dio? customDio}) {
-    if (customDio != null) {
-      return ApiClient._internal(customDio: customDio);
+  factory ApiClient({Dio? customDio, AuthInterceptor? customAuthInterceptor}) {
+    if (customDio != null || customAuthInterceptor != null) {
+      return ApiClient._internal(
+        customDio: customDio,
+        customAuthInterceptor: customAuthInterceptor,
+      );
     }
     _instance ??= ApiClient._internal();
     return _instance!;

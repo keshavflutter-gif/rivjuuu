@@ -8,6 +8,11 @@ import 'package:rivjuuu/core/storage/token_storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    TokenStorageService.resetForTesting();
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('ProfilePage renders matching profile.html reference design',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);

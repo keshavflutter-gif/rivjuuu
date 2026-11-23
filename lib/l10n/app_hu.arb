@@ -284,5 +284,9 @@
   "activeCouponsTab": "Aktív · 4",
   "scheduledCouponsTab": "Ütemezett · 1",
   "expiredCouponsTab": "Lejárt / inaktív",
-  "tapAgainToExit": "A kilépéshez koppints még egyszer"
+  "tapAgainToExit": "A kilépéshez koppints még egyszer",
+  "noInternetTitle": "Nincs internetkapcsolat",
+  "noInternetDescription": "Kérjük, ellenőrizd a hálózati beállításokat és próbáld újra.",
+  "tryAgain": "Próbáld újra",
+  "stillOffline": "Még mindig nincs kapcsolat. Kérjük, ellenőrizd az internetet."
 }

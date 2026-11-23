@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -92,11 +93,35 @@ class _HomeViewState extends State<HomeView> {
             bottom: false,
             child: BlocBuilder<HomeBloc, HomeState>(
               builder: (context, state) {
-                return SingleChildScrollView(
-                  key: const PageStorageKey<String>('customer_home_scroll_view'),
-                  controller: _scrollController,
-                  physics: const ClampingScrollPhysics(),
-                  child: Column(
+                if (state.isLoading) {
+                  return const Center(
+                    child: CircularProgressIndicator(
+                      color: AppColors.coral,
+                    ),
+                  );
+                }
+
+                return RefreshIndicator(
+                  color: AppColors.coral,
+                  backgroundColor: Colors.white,
+                  onRefresh: () async {
+                    final completer = Completer<void>();
+                    final locale = Localizations.localeOf(context).languageCode;
+                    context.read<HomeBloc>().add(
+                          HomeRefreshed(
+                            completer: completer,
+                            locale: locale,
+                          ),
+                        );
+                    await completer.future;
+                  },
+                  child: SingleChildScrollView(
+                    key: const PageStorageKey<String>('customer_home_scroll_view'),
+                    controller: _scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: ClampingScrollPhysics(),
+                    ),
+                    child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const SizedBox(height: 6),
@@ -128,26 +153,37 @@ class _HomeViewState extends State<HomeView> {
                     const SizedBox(height: 12),
                     SizedBox(
                       height: 104,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        physics: const ClampingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        itemCount: state.categories.length,
-                        separatorBuilder: (_, index) => const SizedBox(width: 12),
-                        itemBuilder: (context, index) {
-                          final cat = state.categories[index];
-                          return HomeCategoryChipWidget(
-                            title: cat.title,
-                            imagePath: cat.imagePath,
-                            onTap: () {
-                              Navigator.of(context).pushNamed(
-                                AppRoutes.restaurantList,
-                                arguments: '${cat.title} restaurants',
-                              );
-                            },
-                          );
-                        },
-                      ),
+                      child: state.isCategoriesLoading && state.categories.isEmpty
+                          ? ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              physics: const NeverScrollableScrollPhysics(),
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              itemCount: 4,
+                              separatorBuilder: (context, index) => const SizedBox(width: 12),
+                              itemBuilder: (context, index) => _buildCategoryShimmer(),
+                            )
+                          : ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              physics: const ClampingScrollPhysics(),
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              itemCount: state.categories.length,
+                              separatorBuilder: (_, index) => const SizedBox(width: 12),
+                              itemBuilder: (context, index) {
+                                final cat = state.categories[index];
+                                final locale = Localizations.localeOf(context).languageCode;
+                                final displayTitle = cat.localizedTitle(locale);
+                                return HomeCategoryChipWidget(
+                                  title: displayTitle,
+                                  imagePath: cat.imagePath,
+                                  onTap: () {
+                                    Navigator.of(context).pushNamed(
+                                      AppRoutes.restaurantList,
+                                      arguments: '$displayTitle restaurants',
+                                    );
+                                  },
+                                );
+                              },
+                            ),
                     ),
 
                     const SizedBox(height: 26),
@@ -312,8 +348,9 @@ class _HomeViewState extends State<HomeView> {
                     const SizedBox(height: 36),
                   ],
                 ),
-              );
-            },
+              ),
+            );
+          },
           ),
         ),
         bottomNavigationBar: BlocBuilder<HomeBloc, HomeState>(
@@ -343,6 +380,33 @@ class _HomeViewState extends State<HomeView> {
     ),
   );
 }
+
+  Widget _buildCategoryShimmer() {
+    return SizedBox(
+      width: 68,
+      child: Column(
+        children: [
+          Container(
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(18),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            width: 48,
+            height: 12,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildSectionHeader({
     required String title,

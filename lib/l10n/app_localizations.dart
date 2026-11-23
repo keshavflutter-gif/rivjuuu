@@ -1729,6 +1729,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap again to exit'**
   String get tapAgainToExit;
+
+  /// No description provided for @noInternetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No Internet Connection'**
+  String get noInternetTitle;
+
+  /// No description provided for @noInternetDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Please check your network settings and try again.'**
+  String get noInternetDescription;
+
+  /// No description provided for @tryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get tryAgain;
+
+  /// No description provided for @stillOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Still offline. Please check your internet connection.'**
+  String get stillOffline;
 }
 
 class _AppLocalizationsDelegate
