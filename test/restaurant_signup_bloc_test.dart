@@ -189,6 +189,11 @@ void main() {
       bloc.add(const RestaurantNameChanged('Bistro 99'));
       bloc.add(const RestaurantCategoryChanged('Italian', categoryId: 'cat1'));
       bloc.add(const RestaurantAddressChanged('Main St 10'));
+      bloc.add(const RestaurantLocationChanged(
+        latitude: 23.0225,
+        longitude: 72.5714,
+        locationLabel: 'Main St 10',
+      ));
       await pumpEventQueue();
       bloc.add(const NextStepRequested());
       await pumpEventQueue();
@@ -259,6 +264,8 @@ void main() {
           restaurantName: 'Trattoria Nonna Rosa',
           restaurantCategory: 'Italian',
           restaurantAddress: 'Fő utca 12',
+          latitude: 47.4979,
+          longitude: 19.0402,
           locationLabel: 'Fő utca 12',
           businessDetails: 'VAT 12345',
           supportingDocument: 'license.pdf',
@@ -286,6 +293,8 @@ void main() {
           restaurantName: 'Trattoria Nonna Rosa',
           restaurantCategory: 'Italian',
           restaurantAddress: 'Fő utca 12',
+          latitude: 47.4979,
+          longitude: 19.0402,
           locationLabel: 'Fő utca 12',
           businessDetails: 'VAT 12345',
           supportingDocument: 'license.pdf',

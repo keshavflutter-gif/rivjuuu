@@ -22,6 +22,8 @@ class RestaurantSignupState extends Equatable {
   final String categoryId;
   final String restaurantAddress;
   final String city;
+  final String postalCode;
+  final String countryCode;
   final double? latitude;
   final double? longitude;
   final String? locationLabel;
@@ -51,7 +53,9 @@ class RestaurantSignupState extends Equatable {
     this.restaurantCategory = '',
     this.categoryId = '',
     this.restaurantAddress = '',
-    this.city = 'Budapest',
+    this.city = '',
+    this.postalCode = '',
+    this.countryCode = '',
     this.latitude,
     this.longitude,
     this.locationLabel,
@@ -70,6 +74,13 @@ class RestaurantSignupState extends Equatable {
   bool get isSubmitting => submissionStatus == SubmissionStatus.submitting;
   bool get isSuccess => submissionStatus == SubmissionStatus.success;
   bool get isFailure => submissionStatus == SubmissionStatus.failure;
+  bool get hasValidLocation =>
+      latitude != null &&
+      longitude != null &&
+      latitude! >= -90 &&
+      latitude! <= 90 &&
+      longitude! >= -180 &&
+      longitude! <= 180;
 
   RestaurantSignupState copyWith({
     int? currentStepIndex,
@@ -84,6 +95,8 @@ class RestaurantSignupState extends Equatable {
     String? categoryId,
     String? restaurantAddress,
     String? city,
+    String? postalCode,
+    String? countryCode,
     double? latitude,
     double? longitude,
     String? locationLabel,
@@ -114,6 +127,8 @@ class RestaurantSignupState extends Equatable {
       categoryId: categoryId ?? this.categoryId,
       restaurantAddress: restaurantAddress ?? this.restaurantAddress,
       city: city ?? this.city,
+      postalCode: postalCode ?? this.postalCode,
+      countryCode: countryCode ?? this.countryCode,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       locationLabel: locationLabel ?? this.locationLabel,
@@ -148,6 +163,8 @@ class RestaurantSignupState extends Equatable {
         categoryId,
         restaurantAddress,
         city,
+        postalCode,
+        countryCode,
         latitude,
         longitude,
         locationLabel,

@@ -9,6 +9,8 @@ import '../../../core/extensions/localization_extension.dart';
 import '../../../core/routes/app_router.dart';
 import '../../../core/storage/token_storage_service.dart';
 import '../../../core/utils/localized_messages.dart';
+import '../../../data/models/restaurant/restaurant_settings_model.dart';
+import '../../../data/repositories/restaurant/restaurant_settings_repository.dart';
 import '../../language/bloc/language_bloc.dart';
 import '../../language/bloc/language_event.dart';
 import '../../language/bloc/language_state.dart';
@@ -17,7 +19,13 @@ import '../../language/bloc/language_state.dart';
 /// Matching batch-05-restaurant-app/html/settings.html & settings-language.html
 class RestaurantSettingsPage extends StatefulWidget {
   final LanguageBloc? languageBloc;
-  const RestaurantSettingsPage({super.key, this.languageBloc});
+  final RestaurantSettingsRepository? restaurantSettingsRepository;
+
+  const RestaurantSettingsPage({
+    super.key,
+    this.languageBloc,
+    this.restaurantSettingsRepository,
+  });
 
   @override
   State<RestaurantSettingsPage> createState() => _RestaurantSettingsPageState();
@@ -25,6 +33,78 @@ class RestaurantSettingsPage extends StatefulWidget {
 
 class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
   String _selectedLanguage = 'en';
+  late final RestaurantSettingsRepository _settingsRepository;
+  String? _updatingSwitchKey;
+  bool _isUpdatingLanguage = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _settingsRepository = widget.restaurantSettingsRepository ??
+        DefaultRestaurantSettingsRepository();
+  }
+
+  Future<void> _updateRestaurantSettings({
+    String? language,
+    bool? couponRedemptions,
+    bool? giveawayUpdates,
+    bool? loyaltyRewards,
+    bool? subscriptionBilling,
+  }) async {
+    final currentLang = _getLanguageBloc()?.state.selectedLanguage ?? _selectedLanguage;
+    final request = UpdateRestaurantSettingsRequest(
+      language: language ?? currentLang,
+      couponRedemptions: couponRedemptions ?? _couponRedemptions,
+      giveawayUpdates: giveawayUpdates ?? _giveawayUpdates,
+      loyaltyRewards: loyaltyRewards ?? _loyaltyRewards,
+      subscriptionBilling: subscriptionBilling ?? _subscriptionBilling,
+    );
+
+    try {
+      final storage = await TokenStorageService.getInstance();
+      final token = await storage.getAccessToken();
+      if (token == null || token.trim().isEmpty) {
+        if (mounted) {
+          setState(() {
+            _selectedLanguage = request.language;
+            _couponRedemptions = request.couponRedemptions;
+            _giveawayUpdates = request.giveawayUpdates;
+            _loyaltyRewards = request.loyaltyRewards;
+            _subscriptionBilling = request.subscriptionBilling;
+          });
+        }
+        return;
+      }
+
+      final response = await _settingsRepository.updateSettings(
+        authToken: token,
+        request: request,
+      );
+
+      if (!mounted) return;
+
+      if (response.data != null) {
+        final d = response.data!;
+        setState(() {
+          _selectedLanguage = d.language;
+          _couponRedemptions = d.couponRedemptions;
+          _giveawayUpdates = d.giveawayUpdates;
+          _loyaltyRewards = d.loyaltyRewards;
+          _subscriptionBilling = d.subscriptionBilling;
+        });
+      } else {
+        setState(() {
+          _selectedLanguage = request.language;
+          _couponRedemptions = request.couponRedemptions;
+          _giveawayUpdates = request.giveawayUpdates;
+          _loyaltyRewards = request.loyaltyRewards;
+          _subscriptionBilling = request.subscriptionBilling;
+        });
+      }
+    } catch (_) {
+      // Keep previous values on failure without showing snackbar
+    }
+  }
 
   LanguageBloc? _getLanguageBloc() {
     if (widget.languageBloc != null) return widget.languageBloc;
@@ -387,12 +467,19 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
                     name: ctx.l10n.languageEnglish,
                     isSelected: isEn,
                     flagWidget: _buildEnglishFlag(),
-                    onTap: () {
+                    onTap: () async {
                       HapticFeedback.selectionClick();
-                      setState(() => _selectedLanguage = 'en');
+                      setState(() {
+                        _selectedLanguage = 'en';
+                        _isUpdatingLanguage = true;
+                      });
                       langBloc?.add(const LanguageSelected('en'));
                       langBloc?.add(const LanguageConfirmed());
                       Navigator.pop(ctx);
+                      await _updateRestaurantSettings(language: 'en');
+                      if (mounted) {
+                        setState(() => _isUpdatingLanguage = false);
+                      }
                     },
                   ),
 
@@ -403,12 +490,19 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
                     name: ctx.l10n.languageHungarian,
                     isSelected: isHu,
                     flagWidget: _buildHungarianFlag(),
-                    onTap: () {
+                    onTap: () async {
                       HapticFeedback.selectionClick();
-                      setState(() => _selectedLanguage = 'hu');
+                      setState(() {
+                        _selectedLanguage = 'hu';
+                        _isUpdatingLanguage = true;
+                      });
                       langBloc?.add(const LanguageSelected('hu'));
                       langBloc?.add(const LanguageConfirmed());
                       Navigator.pop(ctx);
+                      await _updateRestaurantSettings(language: 'hu');
+                      if (mounted) {
+                        setState(() => _isUpdatingLanguage = false);
+                      }
                     },
                   ),
 
@@ -642,6 +736,7 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
                         icon: LucideIcons.globe,
                         label: context.l10n.language,
                         value: selectedLanguageDisplay,
+                        isLoading: _isUpdatingLanguage,
                         onTap: _showLanguageSheet,
                         showChevron: true,
                       ),
@@ -657,8 +752,14 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
                         icon: LucideIcons.scan,
                         label: context.l10n.couponRedemptions,
                         value: _couponRedemptions,
-                        onChanged: (val) {
-                          setState(() => _couponRedemptions = val);
+                        isUpdating: _updatingSwitchKey == 'couponRedemptions',
+                        onChanged: (val) async {
+                          if (_updatingSwitchKey != null) return;
+                          setState(() => _updatingSwitchKey = 'couponRedemptions');
+                          await _updateRestaurantSettings(couponRedemptions: val);
+                          if (mounted) {
+                            setState(() => _updatingSwitchKey = null);
+                          }
                         },
                       ),
                       _buildRowDivider(),
@@ -666,8 +767,14 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
                         icon: LucideIcons.gift,
                         label: context.l10n.giveawayUpdates,
                         value: _giveawayUpdates,
-                        onChanged: (val) {
-                          setState(() => _giveawayUpdates = val);
+                        isUpdating: _updatingSwitchKey == 'giveawayUpdates',
+                        onChanged: (val) async {
+                          if (_updatingSwitchKey != null) return;
+                          setState(() => _updatingSwitchKey = 'giveawayUpdates');
+                          await _updateRestaurantSettings(giveawayUpdates: val);
+                          if (mounted) {
+                            setState(() => _updatingSwitchKey = null);
+                          }
                         },
                       ),
                       _buildRowDivider(),
@@ -675,8 +782,14 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
                         icon: LucideIcons.award,
                         label: context.l10n.loyaltyRewards,
                         value: _loyaltyRewards,
-                        onChanged: (val) {
-                          setState(() => _loyaltyRewards = val);
+                        isUpdating: _updatingSwitchKey == 'loyaltyRewards',
+                        onChanged: (val) async {
+                          if (_updatingSwitchKey != null) return;
+                          setState(() => _updatingSwitchKey = 'loyaltyRewards');
+                          await _updateRestaurantSettings(loyaltyRewards: val);
+                          if (mounted) {
+                            setState(() => _updatingSwitchKey = null);
+                          }
                         },
                       ),
                       _buildRowDivider(),
@@ -684,8 +797,14 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
                         icon: LucideIcons.creditCard,
                         label: context.l10n.subscriptionBilling,
                         value: _subscriptionBilling,
-                        onChanged: (val) {
-                          setState(() => _subscriptionBilling = val);
+                        isUpdating: _updatingSwitchKey == 'subscriptionBilling',
+                        onChanged: (val) async {
+                          if (_updatingSwitchKey != null) return;
+                          setState(() => _updatingSwitchKey = 'subscriptionBilling');
+                          await _updateRestaurantSettings(subscriptionBilling: val);
+                          if (mounted) {
+                            setState(() => _updatingSwitchKey = null);
+                          }
                         },
                       ),
                     ]),
@@ -791,6 +910,7 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
     String? value,
     bool showChevron = false,
     bool isDanger = false,
+    bool isLoading = false,
   }) {
     return InkWell(
       onTap: () {
@@ -832,8 +952,18 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
                 ),
               ),
             ),
-            // Value (.row__value)
-            if (value != null) ...[
+            // Value (.row__value) or loader
+            if (isLoading) ...[
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: AppColors.coral,
+                ),
+              ),
+              const SizedBox(width: 8),
+            ] else if (value != null) ...[
               Text(
                 value,
                 style: GoogleFonts.poppins(
@@ -862,6 +992,7 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
     required String label,
     required bool value,
     required ValueChanged<bool> onChanged,
+    bool isUpdating = false,
   }) {
     return Container(
       constraints: const BoxConstraints(minHeight: 54),
@@ -897,8 +1028,24 @@ class _RestaurantSettingsPageState extends State<RestaurantSettingsPage> {
             ),
           ),
           const SizedBox(width: 10),
-          // Switch matching rv4.css:192 (.switch)
-          GestureDetector(
+          // Switch matching rv4.css:192 (.switch) or loader while updating
+          if (isUpdating)
+            const SizedBox(
+              width: 46,
+              height: 28,
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: AppColors.coral,
+                  ),
+                ),
+              ),
+            )
+          else
+            GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
               onChanged(!value);

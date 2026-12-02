@@ -29,13 +29,16 @@ class DefaultRestaurantSignupRepository implements RestaurantSignupRepository {
       restaurantName: state.restaurantName,
       categoryId: state.categoryId.isNotEmpty ? state.categoryId : null,
       address: state.restaurantAddress,
-      city: state.city.isNotEmpty ? state.city : 'Budapest',
+      city: state.city,
+      postalCode: state.postalCode.isNotEmpty ? state.postalCode : null,
+      countryCode: state.countryCode.isNotEmpty ? state.countryCode : null,
       latitude: state.latitude?.toString(),
       longitude: state.longitude?.toString(),
       description:
           state.businessDetails.isNotEmpty ? state.businessDetails : null,
       businessDetails:
           state.businessDetails.isNotEmpty ? state.businessDetails : null,
+      documentUrl: state.supportingDocument,
       acceptTerms: state.termsAccepted,
     );
 

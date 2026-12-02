@@ -4,7 +4,11 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:rivjuuu/core/constants/app_colors.dart';
 import 'package:rivjuuu/core/extensions/localization_extension.dart';
 import 'package:rivjuuu/core/routes/app_router.dart';
+import 'package:rivjuuu/core/storage/token_storage_service.dart';
 import 'package:rivjuuu/core/utils/localized_messages.dart';
+import 'package:rivjuuu/core/widgets/app_top_snack_bar.dart';
+import 'package:rivjuuu/data/models/customer/customer_settings_model.dart';
+import 'package:rivjuuu/data/repositories/customer/customer_settings_repository.dart';
 import 'package:rivjuuu/features/auth/logout/bloc/logout_bloc.dart';
 import 'package:rivjuuu/features/auth/logout/bloc/logout_event.dart';
 import 'package:rivjuuu/features/auth/logout/bloc/logout_state.dart';
@@ -12,7 +16,9 @@ import 'package:rivjuuu/features/language/bloc/language_bloc.dart';
 import 'package:rivjuuu/features/language/bloc/language_event.dart';
 
 class SettingsView extends StatefulWidget {
-  const SettingsView({super.key});
+  final CustomerSettingsRepository? customerSettingsRepository;
+
+  const SettingsView({super.key, this.customerSettingsRepository});
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -20,21 +26,188 @@ class SettingsView extends StatefulWidget {
 
 class _SettingsViewState extends State<SettingsView> {
   late final ScrollController _scrollController;
+  late final CustomerSettingsRepository _settingsRepository;
 
-  // Privacy settings
-  String _profileVisibility = 'Friends only';
-  String _visitVisibility = 'Friends only';
-  String _reviewsVisibility = 'Public';
+  bool _isLoading = true;
+  String? _updatingSwitchKey;
+
+  // Privacy settings (API codes: PRIVATE, FRIENDS_ONLY, PUBLIC)
+  String _profileVisibilityCode = 'FRIENDS_ONLY';
+  String _visitVisibilityCode = 'FRIENDS_ONLY';
+  String _reviewsVisibilityCode = 'PUBLIC';
 
   // Notification switches
   bool _couponNotifications = true;
   bool _rewardNotifications = true;
   bool _socialNotifications = false;
 
+  String _languageCode = 'en';
+
   @override
   void initState() {
     super.initState();
     _scrollController = ScrollController();
+    _settingsRepository =
+        widget.customerSettingsRepository ?? DefaultCustomerSettingsRepository();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    try {
+      final storage = await TokenStorageService.getInstance();
+      final token = await storage.getAccessToken();
+      if (token == null || token.trim().isEmpty) {
+        if (mounted) {
+          setState(() => _isLoading = false);
+        }
+        return;
+      }
+
+      final data = await _settingsRepository.getSettings(authToken: token);
+      if (!mounted) return;
+
+      _applySettingsData(data);
+      setState(() => _isLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        showTopSnackBar(
+          context,
+          message: e.toString(),
+          isSuccess: false,
+        );
+      }
+    }
+  }
+
+  void _applySettingsData(CustomerSettingsData data) {
+    _profileVisibilityCode = _normalizeVisibilityCode(
+      data.privacy.profileVisibility,
+    );
+    _visitVisibilityCode = _normalizeVisibilityCode(
+      data.privacy.visitVisibility,
+    );
+    _reviewsVisibilityCode = _normalizeVisibilityCode(
+      data.privacy.reviewVisibility,
+    );
+    _couponNotifications = data.notifications.couponsAndOffers;
+    _rewardNotifications = data.notifications.rewardsAndGiveaways;
+    _socialNotifications = data.notifications.friendsAndReviews;
+    if (data.account.language.isNotEmpty) {
+      _languageCode = data.account.language;
+    }
+  }
+
+  String _normalizeVisibilityCode(String raw) {
+    switch (raw.trim().toUpperCase()) {
+      case 'PRIVATE':
+        return 'PRIVATE';
+      case 'PUBLIC':
+        return 'PUBLIC';
+      case 'FRIENDS_ONLY':
+      default:
+        return 'FRIENDS_ONLY';
+    }
+  }
+
+  String _visibilityLabel(BuildContext context, String code) {
+    final l10n = context.l10n;
+    switch (code) {
+      case 'PRIVATE':
+        return l10n.visibilityPrivate;
+      case 'PUBLIC':
+        return l10n.visibilityPublic;
+      case 'FRIENDS_ONLY':
+      default:
+        return l10n.visibilityFriends;
+    }
+  }
+
+  Future<bool> _saveSettingsToApi({
+    String? profileAndActivity,
+    String? latestVisit,
+    String? reviews,
+    bool? couponsAndOffers,
+    bool? rewardsAndGiveaways,
+    bool? friendsAndReviews,
+    String? language,
+    bool showSuccessSnackBar = true,
+  }) async {
+    String currentLang = _languageCode;
+    try {
+      currentLang = context.read<LanguageBloc>().state.selectedLanguage;
+    } catch (_) {}
+
+    final request = UpdateCustomerSettingsRequest(
+      profileAndActivity: profileAndActivity ?? _profileVisibilityCode,
+      latestVisit: latestVisit ?? _visitVisibilityCode,
+      reviews: reviews ?? _reviewsVisibilityCode,
+      couponsAndOffers: couponsAndOffers ?? _couponNotifications,
+      rewardsAndGiveaways: rewardsAndGiveaways ?? _rewardNotifications,
+      friendsAndReviews: friendsAndReviews ?? _socialNotifications,
+      language: language ?? currentLang,
+    );
+
+    try {
+      final storage = await TokenStorageService.getInstance();
+      final token = await storage.getAccessToken();
+
+      if (token == null || token.trim().isEmpty) {
+        if (mounted) {
+          setState(() {
+            _profileVisibilityCode = request.profileAndActivity;
+            _visitVisibilityCode = request.latestVisit;
+            _reviewsVisibilityCode = request.reviews;
+            _couponNotifications = request.couponsAndOffers;
+            _rewardNotifications = request.rewardsAndGiveaways;
+            _socialNotifications = request.friendsAndReviews;
+            _languageCode = request.language;
+          });
+        }
+        return true;
+      }
+
+      final response = await _settingsRepository.updateSettings(
+        authToken: token,
+        request: request,
+      );
+
+      if (!mounted) return false;
+
+      if (response.data != null) {
+        setState(() => _applySettingsData(response.data!));
+      } else {
+        setState(() {
+          _profileVisibilityCode = request.profileAndActivity;
+          _visitVisibilityCode = request.latestVisit;
+          _reviewsVisibilityCode = request.reviews;
+          _couponNotifications = request.couponsAndOffers;
+          _rewardNotifications = request.rewardsAndGiveaways;
+          _socialNotifications = request.friendsAndReviews;
+          _languageCode = request.language;
+        });
+      }
+
+      if (showSuccessSnackBar) {
+        showTopSnackBar(
+          context,
+          message: response.message.isNotEmpty
+              ? response.message
+              : 'Settings updated successfully',
+          isSuccess: true,
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: e.toString(),
+          isSuccess: false,
+        );
+      }
+      return false;
+    }
   }
 
   @override
@@ -100,7 +273,13 @@ class _SettingsViewState extends State<SettingsView> {
 
             // Content Groups
             Expanded(
-              child: SingleChildScrollView(
+              child: _isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.coral,
+                      ),
+                    )
+                  : SingleChildScrollView(
                 controller: _scrollController,
                 physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
@@ -133,42 +312,42 @@ class _SettingsViewState extends State<SettingsView> {
                       _buildRow(
                         icon: Icons.person_outline_rounded,
                         label: l10n.profileAndActivity,
-                        value: _profileVisibility,
+                        value: _visibilityLabel(context, _profileVisibilityCode),
                         onTap: () => _showVisibilitySheet(
                           title: l10n.profileAndActivity,
                           description: l10n.profileAndActivityDesc,
-                          currentValue: _profileVisibility,
-                          onSelected: (val) {
-                            setState(() => _profileVisibility = val);
-                          },
+                          currentCode: _profileVisibilityCode,
+                          onSave: (code) => _saveSettingsToApi(
+                            profileAndActivity: code,
+                          ),
                         ),
                       ),
                       _buildDivider(),
                       _buildRow(
                         icon: Icons.location_on_outlined,
                         label: l10n.latestVisit,
-                        value: _visitVisibility,
+                        value: _visibilityLabel(context, _visitVisibilityCode),
                         onTap: () => _showVisibilitySheet(
                           title: l10n.latestVisit,
                           description: l10n.latestVisitDesc,
-                          currentValue: _visitVisibility,
-                          onSelected: (val) {
-                            setState(() => _visitVisibility = val);
-                          },
+                          currentCode: _visitVisibilityCode,
+                          onSave: (code) => _saveSettingsToApi(
+                            latestVisit: code,
+                          ),
                         ),
                       ),
                       _buildDivider(),
                       _buildRow(
                         icon: Icons.edit_outlined,
                         label: l10n.reviews,
-                        value: _reviewsVisibility,
+                        value: _visibilityLabel(context, _reviewsVisibilityCode),
                         onTap: () => _showVisibilitySheet(
                           title: l10n.reviews,
                           description: l10n.reviewsDesc,
-                          currentValue: _reviewsVisibility,
-                          onSelected: (val) {
-                            setState(() => _reviewsVisibility = val);
-                          },
+                          currentCode: _reviewsVisibilityCode,
+                          onSave: (code) => _saveSettingsToApi(
+                            reviews: code,
+                          ),
                         ),
                       ),
                     ]),
@@ -181,8 +360,17 @@ class _SettingsViewState extends State<SettingsView> {
                         icon: Icons.confirmation_number_outlined,
                         label: l10n.couponsAndOffers,
                         value: _couponNotifications,
-                        onChanged: (val) {
-                          setState(() => _couponNotifications = val);
+                        isUpdating: _updatingSwitchKey == 'coupons',
+                        onChanged: (val) async {
+                          if (_updatingSwitchKey != null) return;
+                          setState(() => _updatingSwitchKey = 'coupons');
+                          await _saveSettingsToApi(
+                            couponsAndOffers: val,
+                            showSuccessSnackBar: false,
+                          );
+                          if (mounted) {
+                            setState(() => _updatingSwitchKey = null);
+                          }
                         },
                       ),
                       _buildDivider(),
@@ -190,8 +378,17 @@ class _SettingsViewState extends State<SettingsView> {
                         icon: Icons.card_membership_rounded,
                         label: l10n.rewardsAndGiveaways,
                         value: _rewardNotifications,
-                        onChanged: (val) {
-                          setState(() => _rewardNotifications = val);
+                        isUpdating: _updatingSwitchKey == 'rewards',
+                        onChanged: (val) async {
+                          if (_updatingSwitchKey != null) return;
+                          setState(() => _updatingSwitchKey = 'rewards');
+                          await _saveSettingsToApi(
+                            rewardsAndGiveaways: val,
+                            showSuccessSnackBar: false,
+                          );
+                          if (mounted) {
+                            setState(() => _updatingSwitchKey = null);
+                          }
                         },
                       ),
                       _buildDivider(),
@@ -199,8 +396,17 @@ class _SettingsViewState extends State<SettingsView> {
                         icon: Icons.people_outline_rounded,
                         label: l10n.friendsAndReviews,
                         value: _socialNotifications,
-                        onChanged: (val) {
-                          setState(() => _socialNotifications = val);
+                        isUpdating: _updatingSwitchKey == 'friends',
+                        onChanged: (val) async {
+                          if (_updatingSwitchKey != null) return;
+                          setState(() => _updatingSwitchKey = 'friends');
+                          await _saveSettingsToApi(
+                            friendsAndReviews: val,
+                            showSuccessSnackBar: false,
+                          );
+                          if (mounted) {
+                            setState(() => _updatingSwitchKey = null);
+                          }
                         },
                       ),
                     ]),
@@ -371,6 +577,7 @@ class _SettingsViewState extends State<SettingsView> {
     required String label,
     required bool value,
     required ValueChanged<bool> onChanged,
+    bool isUpdating = false,
   }) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -391,23 +598,33 @@ class _SettingsViewState extends State<SettingsView> {
           color: AppColors.navy,
         ),
       ),
-      trailing: Switch(
-        value: value,
-        onChanged: onChanged,
-        activeThumbColor: Colors.white,
-        activeTrackColor: AppColors.coral,
-        inactiveTrackColor: const Color(0xFFE5E7EB),
-      ),
+      trailing: isUpdating
+          ? const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: AppColors.coral,
+              ),
+            )
+          : Switch(
+              value: value,
+              onChanged: onChanged,
+              activeThumbColor: Colors.white,
+              activeTrackColor: AppColors.coral,
+              inactiveTrackColor: const Color(0xFFE5E7EB),
+            ),
     );
   }
 
   void _showVisibilitySheet({
     required String title,
     required String description,
-    required String currentValue,
-    required ValueChanged<String> onSelected,
+    required String currentCode,
+    required Future<bool> Function(String) onSave,
   }) {
-    String tempSelected = currentValue;
+    String tempSelected = currentCode;
+    bool isSaving = false;
 
     showModalBottomSheet<void>(
       context: context,
@@ -463,10 +680,12 @@ class _SettingsViewState extends State<SettingsView> {
                       icon: Icons.lock_outline_rounded,
                       title: context.l10n.visibilityPrivate,
                       subtitle: context.l10n.visibilityPrivateSub,
-                      isSelected: tempSelected == 'Private',
-                      onTap: () {
-                        setSheetState(() => tempSelected = 'Private');
-                      },
+                      isSelected: tempSelected == 'PRIVATE',
+                      onTap: isSaving
+                          ? () {}
+                          : () {
+                              setSheetState(() => tempSelected = 'PRIVATE');
+                            },
                     ),
                     const SizedBox(height: 10),
 
@@ -475,10 +694,14 @@ class _SettingsViewState extends State<SettingsView> {
                       icon: Icons.people_outline_rounded,
                       title: context.l10n.visibilityFriends,
                       subtitle: context.l10n.visibilityFriendsSub,
-                      isSelected: tempSelected == 'Friends only',
-                      onTap: () {
-                        setSheetState(() => tempSelected = 'Friends only');
-                      },
+                      isSelected: tempSelected == 'FRIENDS_ONLY',
+                      onTap: isSaving
+                          ? () {}
+                          : () {
+                              setSheetState(
+                                () => tempSelected = 'FRIENDS_ONLY',
+                              );
+                            },
                     ),
                     const SizedBox(height: 10),
 
@@ -487,10 +710,12 @@ class _SettingsViewState extends State<SettingsView> {
                       icon: Icons.language_rounded,
                       title: context.l10n.visibilityPublic,
                       subtitle: context.l10n.visibilityPublicSub,
-                      isSelected: tempSelected == 'Public',
-                      onTap: () {
-                        setSheetState(() => tempSelected = 'Public');
-                      },
+                      isSelected: tempSelected == 'PUBLIC',
+                      onTap: isSaving
+                          ? () {}
+                          : () {
+                              setSheetState(() => tempSelected = 'PUBLIC');
+                            },
                     ),
                     const SizedBox(height: 22),
 
@@ -498,25 +723,46 @@ class _SettingsViewState extends State<SettingsView> {
                     SizedBox(
                       height: 48,
                       child: ElevatedButton(
-                        onPressed: () {
-                          onSelected(tempSelected);
-                          Navigator.of(ctx).pop();
-                        },
+                        onPressed: isSaving
+                            ? null
+                            : () async {
+                                setSheetState(() => isSaving = true);
+                                final ok = await onSave(tempSelected);
+                                if (!ctx.mounted) return;
+                                if (ok) {
+                                  Navigator.of(ctx).pop();
+                                } else {
+                                  setSheetState(() => isSaving = false);
+                                }
+                              },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.coral,
+                          disabledBackgroundColor:
+                              AppColors.coral.withValues(alpha: 0.85),
                           foregroundColor: Colors.white,
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        child: Text(
-                          context.l10n.done,
-                          style: GoogleFonts.poppins(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        child: isSaving
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    Colors.white,
+                                  ),
+                                ),
+                              )
+                            : Text(
+                                context.l10n.done,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                       ),
                     ),
                   ],
@@ -644,6 +890,7 @@ class _SettingsViewState extends State<SettingsView> {
                       context.read<LanguageBloc>().add(LanguageSelected(code));
                     } catch (_) {}
                     Navigator.of(ctx).pop();
+                    _saveSettingsToApi(language: code);
                   },
                 );
               }).toList(),

@@ -61,6 +61,10 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
           if (liveProfile.name.isNotEmpty) {
             await storage.updateDisplayName(liveProfile.name);
           }
+          if (liveProfile.avatarUrl != null &&
+              liveProfile.avatarUrl!.trim().isNotEmpty) {
+            await storage.updateAvatarUrl(liveProfile.avatarUrl);
+          }
 
           emit(state.copyWith(
             profile: liveProfile,
@@ -81,6 +85,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       final storedDisplayName = userData['displayName'];
       final storedFirstName = userData['firstName'];
       final storedLastName = userData['lastName'];
+      final storedAvatarUrl = userData['avatarUrl'];
 
       String resolvedName = state.profile.name;
       if (storedDisplayName != null && storedDisplayName.trim().isNotEmpty) {
@@ -116,6 +121,9 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
         name: resolvedName,
         email: resolvedEmail,
         initials: initials,
+        avatarUrl: (storedAvatarUrl != null && storedAvatarUrl.trim().isNotEmpty)
+            ? storedAvatarUrl.trim()
+            : state.profile.avatarUrl,
       );
 
       emit(state.copyWith(
@@ -168,6 +176,9 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
       final storage =
           tokenStorageService ?? await TokenStorageService.getInstance();
       await storage.updateDisplayName(newName);
+      if (event.avatarUrl != null && event.avatarUrl!.trim().isNotEmpty) {
+        await storage.updateAvatarUrl(event.avatarUrl);
+      }
 
       final token = await storage.getAccessToken();
       String successMsg = 'Profile updated';
@@ -192,6 +203,10 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
             avatarUrl: data.avatarUrl ?? updated.avatarUrl,
           );
           await storage.updateDisplayName(finalName);
+          if (finalUpdated.avatarUrl != null &&
+              finalUpdated.avatarUrl!.trim().isNotEmpty) {
+            await storage.updateAvatarUrl(finalUpdated.avatarUrl);
+          }
           emit(state.copyWith(
             profile: finalUpdated,
             isSaving: false,

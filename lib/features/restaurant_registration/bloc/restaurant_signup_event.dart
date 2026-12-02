@@ -88,15 +88,31 @@ class RestaurantLocationChanged extends RestaurantSignupEvent {
   final double latitude;
   final double longitude;
   final String? locationLabel;
+  final String? address;
+  final String? city;
+  final String? postalCode;
+  final String? countryCode;
 
   const RestaurantLocationChanged({
     required this.latitude,
     required this.longitude,
     this.locationLabel,
+    this.address,
+    this.city,
+    this.postalCode,
+    this.countryCode,
   });
 
   @override
-  List<Object?> get props => [latitude, longitude, locationLabel];
+  List<Object?> get props => [
+        latitude,
+        longitude,
+        locationLabel,
+        address,
+        city,
+        postalCode,
+        countryCode,
+      ];
 }
 
 class BusinessDetailsChanged extends RestaurantSignupEvent {

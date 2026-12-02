@@ -136,6 +136,8 @@ void main() {
           restaurantCategory: 'Italian',
           restaurantAddress: 'Fő utca 12',
           city: 'Budapest',
+          latitude: 47.4979,
+          longitude: 19.0402,
           businessDetails: 'Authentic Italian kitchen',
           supportingDocument: 'business_license.pdf',
           termsAccepted: true,
@@ -172,6 +174,8 @@ void main() {
           restaurantCategory: 'Italian',
           restaurantAddress: 'Fő utca 12',
           city: 'Budapest',
+          latitude: 47.4979,
+          longitude: 19.0402,
           businessDetails: 'Authentic Italian kitchen',
           supportingDocument: 'business_license.pdf',
           termsAccepted: false, // NOT ACCEPTED

@@ -44,7 +44,7 @@ class RestaurantStep4View extends StatelessWidget {
             : (currentLocale == 'hu' ? 'Olasz' : 'Italian');
         final addressVal = state.restaurantAddress.isNotEmpty
             ? state.restaurantAddress
-            : 'Fő utca 12, Hungary';
+            : '-';
         final businessDetailVal = state.businessDetails.isNotEmpty
             ? state.businessDetails
             : '[Value]';
@@ -99,6 +99,12 @@ class RestaurantStep4View extends StatelessWidget {
                   _SummaryRow(label: context.l10n.nameField, value: restaurantNameVal),
                   _SummaryRow(label: context.l10n.categoryField, value: categoryVal),
                   _SummaryRow(label: context.l10n.addressField, value: addressVal),
+                  if (state.hasValidLocation)
+                    _SummaryRow(
+                      label: 'Coordinates',
+                      value:
+                          '${state.latitude!.toStringAsFixed(5)}, ${state.longitude!.toStringAsFixed(5)}',
+                    ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -116,7 +122,10 @@ class RestaurantStep4View extends StatelessWidget {
                   if (state.supportingDocument != null)
                     _SummaryRow(
                       label: context.l10n.documentField,
-                      value: state.supportingDocument!,
+                      value: state.supportingDocument!
+                          .replaceAll('\\', '/')
+                          .split('/')
+                          .last,
                     ),
                 ],
               ),

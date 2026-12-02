@@ -1,13 +1,32 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/api/api_endpoints.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/routes/app_router.dart';
+import '../../../core/storage/token_storage_service.dart';
+import '../../../core/widgets/app_top_snack_bar.dart';
+import '../../../data/models/restaurant/restaurant_category_model.dart';
+import '../../../data/models/restaurant/restaurant_profile_model.dart';
+import '../../../data/repositories/restaurant/restaurant_profile_repository.dart';
+import '../../restaurant_registration/location/models/picked_location_model.dart';
+import '../../restaurant_registration/location/service/location_picker_service.dart';
 
 /// Restaurant Profile Management Page matching profile-manage.html & profile-edit.html
 class RestaurantProfileManagePage extends StatefulWidget {
-  const RestaurantProfileManagePage({super.key});
+  final RestaurantProfileRepository? restaurantProfileRepository;
+  final LocationPickerService? locationPickerService;
+
+  const RestaurantProfileManagePage({
+    super.key,
+    this.restaurantProfileRepository,
+    this.locationPickerService,
+  });
 
   @override
   State<RestaurantProfileManagePage> createState() =>
@@ -16,14 +35,34 @@ class RestaurantProfileManagePage extends StatefulWidget {
 
 class _RestaurantProfileManagePageState
     extends State<RestaurantProfileManagePage> {
+  late final RestaurantProfileRepository _repository;
+  late final LocationPickerService _locationService;
+
+  bool _isLoading = true;
+  bool _isLoadingCategories = false;
+  bool _isFetchingLocation = false;
+  bool _isUpdatingCover = false;
+  bool _isUpdatingProfileImage = false;
+  List<RestaurantCategoryModel> _categories = [];
+
   // State for editable profile information
-  String _restaurantName = 'Trattoria Nonna Rosa';
-  String _category = 'Italian · Pasta · Pizza';
-  String _description =
-      'Hand-made pasta, a wood-fired oven and a quiet courtyard.';
-  String _address = 'Fő utca 12, Hungary';
+  String _restaurantName = '';
+  String _category = '';
+  String _categoryId = '';
+  String _description = '';
+  String _address = '';
+  String _city = '';
+  String _postalCode = '';
+  String _countryCode = '';
+  double? _latitude;
+  double? _longitude;
+  String _phone = '';
+  String _coverImageUrl = '';
+  String _profileImageUrl = '';
+  String _approvalStatus = 'APPROVED';
   int _completeness = 85;
-  String _coverAsset = 'assets/interior.jpg';
+  String _completenessMessage = '';
+  final String _coverAsset = 'assets/interior.jpg';
 
   final List<String> _galleryImages = [
     'assets/interior.jpg',
@@ -31,6 +70,200 @@ class _RestaurantProfileManagePageState
     'assets/tiramisu.jpg',
     'assets/terrace.jpg',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _repository = widget.restaurantProfileRepository ??
+        DefaultRestaurantProfileRepository();
+    _locationService =
+        widget.locationPickerService ?? DeviceLocationPickerService();
+    _loadInitialData();
+  }
+
+  Future<void> _loadInitialData() async {
+    try {
+      final storage = await TokenStorageService.getInstance();
+      final userData = await storage.getUserData();
+      final token = await storage.getAccessToken();
+
+      if (mounted) {
+        setState(() {
+          final storedName = userData['restaurantName']?.trim() ?? '';
+          final storedCat = userData['restaurantCategory']?.trim() ?? '';
+          final storedCatId = userData['restaurantCategoryId']?.trim() ?? '';
+          final storedAddr = userData['restaurantAddress']?.trim() ?? '';
+          final storedCity = userData['restaurantCity']?.trim() ?? '';
+          final storedStatus =
+              userData['restaurantApprovalStatus']?.trim() ?? '';
+          final storedPhone = userData['phone']?.trim() ?? '';
+
+          if (storedName.isNotEmpty) _restaurantName = storedName;
+          if (storedCat.isNotEmpty) _category = storedCat;
+          if (storedCatId.isNotEmpty) _categoryId = storedCatId;
+          if (storedAddr.isNotEmpty) _address = storedAddr;
+          if (storedCity.isNotEmpty) _city = storedCity;
+          if (storedStatus.isNotEmpty) _approvalStatus = storedStatus;
+          if (storedPhone.isNotEmpty) _phone = storedPhone;
+        });
+      }
+
+      // Fetch categories (GET /restaurant-category) & live restaurant detail (GET /restaurant/{id}?locale=en)
+      final categoriesFuture = _loadCategories();
+      final restaurantId = userData['restaurantId']?.trim() ?? '';
+      if (token != null &&
+          token.trim().isNotEmpty &&
+          restaurantId.isNotEmpty) {
+        try {
+          if (!mounted) return;
+          final locale =
+              Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
+          final profile = await _repository.getRestaurantDetail(
+            restaurantId: restaurantId,
+            authToken: token,
+            locale: locale,
+          );
+          if (profile != null && mounted) {
+            _applyProfileData(profile);
+          }
+        } catch (_) {
+          // Keep logged-in TokenStorageService details if GET /restaurant/{id} fails
+        }
+      }
+      await categoriesFuture;
+      if (mounted &&
+          (_latitude == null ||
+              _longitude == null ||
+              _address.trim().isEmpty)) {
+        _fetchCurrentLocation();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _fetchCurrentLocation() async {
+    if (_isFetchingLocation) return;
+    if (mounted) setState(() => _isFetchingLocation = true);
+    try {
+      final pos = await _locationService.getCurrentGpsPosition();
+      if (!mounted) return;
+      if (pos.hasCoordinates) {
+        final lat = pos.latitude!;
+        final lng = pos.longitude!;
+        final geo = await _locationService.reverseGeocode(lat, lng);
+        if (!mounted) return;
+        setState(() {
+          _latitude ??= lat;
+          _longitude ??= lng;
+          if (_address.trim().isEmpty) {
+            final resolvedAddr = geo?.fullAddress ?? geo?.address;
+            if (resolvedAddr != null && resolvedAddr.trim().isNotEmpty) {
+              _address = resolvedAddr.trim();
+            } else {
+              _address =
+                  '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
+            }
+          }
+          if (_city.trim().isEmpty &&
+              geo?.city != null &&
+              geo!.city!.trim().isNotEmpty) {
+            _city = geo.city!.trim();
+          }
+          if (_postalCode.trim().isEmpty &&
+              geo?.postalCode != null &&
+              geo!.postalCode!.trim().isNotEmpty) {
+            _postalCode = geo.postalCode!.trim();
+          }
+          if (_countryCode.trim().isEmpty &&
+              geo?.countryCode != null &&
+              geo!.countryCode!.trim().isNotEmpty) {
+            _countryCode = geo.countryCode!.trim();
+          }
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isFetchingLocation = false);
+    }
+  }
+
+  Future<void> _loadCategories() async {
+    if (_isLoadingCategories) return;
+    if (mounted) setState(() => _isLoadingCategories = true);
+    try {
+      final list = await _repository.getCategories();
+      if (mounted) {
+        setState(() {
+          _categories = list;
+          _isLoadingCategories = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoadingCategories = false);
+    }
+  }
+
+  void _applyProfileData(RestaurantProfileData data) {
+    setState(() {
+      if (data.restaurantName.isNotEmpty) {
+        _restaurantName = data.restaurantName;
+      } else if (data.name.isNotEmpty) {
+        _restaurantName = data.name;
+      }
+      if (data.description.isNotEmpty) _description = data.description;
+      if (data.categoryId.isNotEmpty) _categoryId = data.categoryId;
+      if (data.category != null && data.category!.name.isNotEmpty) {
+        _category = data.category!.name;
+      } else if (data.categories.isNotEmpty &&
+          data.categories.first.name.isNotEmpty) {
+        _category = data.categories.first.name;
+        if (_categoryId.isEmpty) _categoryId = data.categories.first.id;
+      }
+      if (data.address.isNotEmpty) {
+        _address = data.address;
+      } else if (data.addressLine.isNotEmpty) {
+        _address = data.addressLine;
+      }
+      if (data.city.isNotEmpty) _city = data.city;
+      if (data.postalCode.isNotEmpty) _postalCode = data.postalCode;
+      if (data.countryCode.isNotEmpty) _countryCode = data.countryCode;
+      if (data.latitude != null) _latitude = data.latitude;
+      if (data.longitude != null) _longitude = data.longitude;
+      if (data.phone.isNotEmpty) _phone = data.phone;
+      if (data.approvalStatus.isNotEmpty) _approvalStatus = data.approvalStatus;
+      if (data.coverImageUrl.isNotEmpty) {
+        _coverImageUrl = data.coverImageUrl;
+      } else if (data.coverImage.isNotEmpty) {
+        _coverImageUrl = data.coverImage;
+      }
+      if (data.profileImageUrl.isNotEmpty) {
+        _profileImageUrl = data.profileImageUrl;
+      } else if (data.profileImage.isNotEmpty) {
+        _profileImageUrl = data.profileImage;
+      }
+      if (data.completeness != null) {
+        _completeness = data.completeness!.percentage;
+        _completenessMessage = data.completeness!.message;
+      }
+    });
+  }
+
+  String _getInitials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return 'R';
+    if (parts.length > 1 && parts[1].isNotEmpty) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return parts[0].substring(0, parts[0].length >= 2 ? 2 : 1).toUpperCase();
+  }
+
+  String _formatStatusLabel(String status) {
+    final lower = status.trim().toLowerCase();
+    if (lower.isEmpty) return 'Approved';
+    return '${lower[0].toUpperCase()}${lower.substring(1)}';
+  }
 
   static TextStyle _poppins({
     double? fontSize,
@@ -102,7 +335,13 @@ class _RestaurantProfileManagePageState
 
             // Scrollable Content
             Expanded(
-              child: SingleChildScrollView(
+              child: _isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.coral,
+                      ),
+                    )
+                  : SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
                 child: Column(
@@ -173,20 +412,7 @@ class _RestaurantProfileManagePageState
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(20),
-                    child: Image.asset(
-                      _coverAsset,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Container(
-                        color: const Color(0xFF2E4A3A),
-                        child: const Center(
-                          child: Icon(
-                            LucideIcons.utensils,
-                            size: 48,
-                            color: Colors.white38,
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: _buildCoverImageWidget(),
                   ),
 
                   // "Change cover" pill button (.cover__edit)
@@ -194,7 +420,7 @@ class _RestaurantProfileManagePageState
                     top: 12,
                     right: 12,
                     child: GestureDetector(
-                      onTap: _showChangeCoverSheet,
+                      onTap: _isUpdatingCover ? null : _onPickCoverImage,
                       child: Container(
                         height: 32,
                         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -212,11 +438,21 @@ class _RestaurantProfileManagePageState
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              LucideIcons.camera,
-                              size: 15,
-                              color: AppColors.navy,
-                            ),
+                            if (_isUpdatingCover)
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.coral,
+                                ),
+                              )
+                            else
+                              const Icon(
+                                LucideIcons.camera,
+                                size: 15,
+                                color: AppColors.navy,
+                              ),
                             const SizedBox(width: 6),
                             Text(
                               'Change cover',
@@ -239,30 +475,63 @@ class _RestaurantProfileManagePageState
             Positioned(
               left: 14,
               bottom: -32,
-              child: Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2E4A3A),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.cream, width: 4),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.1),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
+              child: GestureDetector(
+                onTap: _isUpdatingProfileImage ? null : _onPickProfileImage,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF2E4A3A),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.cream, width: 4),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.1),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: _buildProfileLogoWidget(),
+                      ),
+                    ),
+                    Positioned(
+                      right: -4,
+                      bottom: -4,
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: AppColors.coral,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: Center(
+                          child: _isUpdatingProfileImage
+                              ? const SizedBox(
+                                  width: 10,
+                                  height: 10,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.white,
+                                    ),
+                                  ),
+                                )
+                              : const Icon(
+                                  LucideIcons.camera,
+                                  size: 11,
+                                  color: Colors.white,
+                                ),
+                        ),
+                      ),
                     ),
                   ],
-                ),
-                child: Center(
-                  child: Text(
-                    'NR',
-                    style: _poppins(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
                 ),
               ),
             ),
@@ -276,7 +545,7 @@ class _RestaurantProfileManagePageState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _restaurantName,
+                _restaurantName.isNotEmpty ? _restaurantName : 'Restaurant',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: _poppins(
@@ -288,7 +557,7 @@ class _RestaurantProfileManagePageState
               ),
               const SizedBox(height: 2),
               Text(
-                '$_category · Approved',
+                '${_category.isNotEmpty ? _category : 'Category'} · ${_formatStatusLabel(_approvalStatus)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: _poppins(
@@ -360,9 +629,11 @@ class _RestaurantProfileManagePageState
           const SizedBox(height: 8),
 
           Text(
-            _completeness >= 100
-                ? 'Your profile is complete!'
-                : 'Add 3 more gallery photos to reach 100%.',
+            _completenessMessage.isNotEmpty
+                ? _completenessMessage
+                : (_completeness >= 100
+                    ? 'Your profile is complete!'
+                    : 'Add 3 more gallery photos to reach 100%.'),
             style: _poppins(
               fontSize: 12,
               fontWeight: FontWeight.w400,
@@ -423,8 +694,10 @@ class _RestaurantProfileManagePageState
     );
   }
 
-  /// Location card with vector minimap (.sec-card, .minimap, .kv)
+  /// Location card with live Google Map / vector minimap (.sec-card, .minimap, .kv)
   Widget _buildLocationCard() {
+    final hasCoords = _latitude != null && _longitude != null;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -438,16 +711,31 @@ class _RestaurantProfileManagePageState
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Location',
-                style: _poppins(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navy,
-                ),
+              Row(
+                children: [
+                  Text(
+                    'Location',
+                    style: _poppins(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                  if (_isFetchingLocation) ...[
+                    const SizedBox(width: 8),
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.coral,
+                      ),
+                    ),
+                  ],
+                ],
               ),
               GestureDetector(
-                onTap: _showEditLocationSheet,
+                onTap: _openMapLocationPicker,
                 child: Text(
                   'Edit',
                   style: _poppins(
@@ -461,23 +749,91 @@ class _RestaurantProfileManagePageState
           ),
           const SizedBox(height: 12),
 
-          // Vector Minimap matching SVG in profile-manage.html
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: SizedBox(
-              height: 110,
-              width: double.infinity,
-              child: CustomPaint(
-                painter: _MinimapPainter(),
+          // Live Google Map preview when coordinates exist, else vector minimap
+          GestureDetector(
+            onTap: _openMapLocationPicker,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                height: 120,
+                width: double.infinity,
+                child: hasCoords
+                    ? GoogleMap(
+                        key: ValueKey('$_latitude,$_longitude'),
+                        initialCameraPosition: CameraPosition(
+                          target: LatLng(_latitude!, _longitude!),
+                          zoom: 15,
+                        ),
+                        markers: {
+                          Marker(
+                            markerId: const MarkerId('restaurant_profile_loc'),
+                            position: LatLng(_latitude!, _longitude!),
+                          ),
+                        },
+                        zoomControlsEnabled: false,
+                        scrollGesturesEnabled: false,
+                        zoomGesturesEnabled: false,
+                        rotateGesturesEnabled: false,
+                        tiltGesturesEnabled: false,
+                        myLocationButtonEnabled: false,
+                        mapToolbarEnabled: false,
+                        onTap: (_) => _openMapLocationPicker(),
+                      )
+                    : CustomPaint(
+                        painter: _MinimapPainter(),
+                      ),
               ),
             ),
           ),
           const SizedBox(height: 12),
 
-          _buildKeyValue('Address', _address),
+          _buildKeyValue(
+            'Address',
+            _address.isNotEmpty
+                ? _address
+                : (_isFetchingLocation
+                    ? 'Fetching current location...'
+                    : 'Tap Edit to select location'),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _openMapLocationPicker() async {
+    HapticFeedback.lightImpact();
+    final picked = await Navigator.of(context).pushNamed<PickedLocation>(
+      AppRoutes.selectRestaurantLocation,
+      arguments: <String, double?>{
+        'latitude': _latitude,
+        'longitude': _longitude,
+      },
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      _latitude = picked.latitude;
+      _longitude = picked.longitude;
+      if (picked.fullAddress != null && picked.fullAddress!.trim().isNotEmpty) {
+        _address = picked.fullAddress!.trim();
+      } else if (picked.address != null && picked.address!.trim().isNotEmpty) {
+        _address = picked.address!.trim();
+      } else {
+        _address =
+            '${picked.latitude.toStringAsFixed(5)}, ${picked.longitude.toStringAsFixed(5)}';
+      }
+      if (picked.city != null && picked.city!.trim().isNotEmpty) {
+        _city = picked.city!.trim();
+      }
+      if (picked.postalCode != null && picked.postalCode!.trim().isNotEmpty) {
+        _postalCode = picked.postalCode!.trim();
+      }
+      if (picked.countryCode != null && picked.countryCode!.trim().isNotEmpty) {
+        _countryCode = picked.countryCode!.trim();
+      }
+    });
+
+    await _submitRestaurantUpdate(address: _address);
   }
 
   /// Images card with gallery and add button (.sec-card, .gallery)
@@ -657,15 +1013,13 @@ class _RestaurantProfileManagePageState
 
     final nameController = TextEditingController(text: _restaurantName);
     final descController = TextEditingController(text: _description);
-    String selectedCategory = _category;
+    String selectedCategoryId = _categoryId;
+    String selectedCategoryName = _category;
+    bool isSaving = false;
 
-    final categories = [
-      'Italian · Pasta · Pizza',
-      'Burgers · American · Fast Food',
-      'Japanese · Sushi · Asian',
-      'Cafe · Bakery · Desserts',
-      'Indian · Curry · Vegetarian',
-    ];
+    if (_categories.isEmpty && !_isLoadingCategories) {
+      _loadCategories();
+    }
 
     showModalBottomSheet<void>(
       context: context,
@@ -674,6 +1028,26 @@ class _RestaurantProfileManagePageState
       builder: (ctx) {
         return StatefulBuilder(
           builder: (sheetContext, setModalState) {
+            final currentLocale =
+                Localizations.maybeLocaleOf(sheetContext)?.languageCode ?? 'en';
+
+            // Ensure selectedCategoryId matches one of the loaded categories if possible
+            if (_categories.isNotEmpty) {
+              final hasMatch = _categories.any((c) => c.id == selectedCategoryId);
+              if (!hasMatch) {
+                final nameMatch = _categories.firstWhere(
+                  (c) =>
+                      c.name.toLowerCase() ==
+                          selectedCategoryName.toLowerCase() ||
+                      c.localizedName(currentLocale).toLowerCase() ==
+                          selectedCategoryName.toLowerCase(),
+                  orElse: () => _categories.first,
+                );
+                selectedCategoryId = nameMatch.id;
+                selectedCategoryName = nameMatch.localizedName(currentLocale);
+              }
+            }
+
             return Padding(
               padding: EdgeInsets.only(
                 bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
@@ -757,7 +1131,7 @@ class _RestaurantProfileManagePageState
 
                         const SizedBox(height: 14),
 
-                        // Field 2: Category dropdown
+                        // Field 2: Category dropdown (from GET /restaurant-category)
                         _buildFieldLabel('Category'),
                         const SizedBox(height: 6),
                         Container(
@@ -767,36 +1141,70 @@ class _RestaurantProfileManagePageState
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: AppColors.line),
                           ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: categories.contains(selectedCategory)
-                                  ? selectedCategory
-                                  : categories.first,
-                              isExpanded: true,
-                              icon: const Icon(
-                                LucideIcons.chevronDown,
-                                color: AppColors.navy,
-                              ),
-                              style: _poppins(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.navy,
-                              ),
-                              items: categories.map((cat) {
-                                return DropdownMenuItem<String>(
-                                  value: cat,
-                                  child: Text(cat),
-                                );
-                              }).toList(),
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setModalState(() {
-                                    selectedCategory = val;
-                                  });
-                                }
-                              },
-                            ),
-                          ),
+                          child: _isLoadingCategories && _categories.isEmpty
+                              ? const SizedBox(
+                                  height: 48,
+                                  child: Center(
+                                    child: SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppColors.coral,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value: _categories.any(
+                                            (c) => c.id == selectedCategoryId)
+                                        ? selectedCategoryId
+                                        : (_categories.isNotEmpty
+                                            ? _categories.first.id
+                                            : null),
+                                    hint: Text(
+                                      selectedCategoryName.isNotEmpty
+                                          ? selectedCategoryName
+                                          : 'Select category',
+                                      style: _poppins(
+                                        fontSize: 14,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                    isExpanded: true,
+                                    icon: const Icon(
+                                      LucideIcons.chevronDown,
+                                      color: AppColors.navy,
+                                    ),
+                                    style: _poppins(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.navy,
+                                    ),
+                                    items: _categories.map((cat) {
+                                      return DropdownMenuItem<String>(
+                                        value: cat.id,
+                                        child: Text(
+                                          cat.localizedName(currentLocale),
+                                        ),
+                                      );
+                                    }).toList(),
+                                    onChanged: (val) {
+                                      if (val != null) {
+                                        final picked = _categories.firstWhere(
+                                          (c) => c.id == val,
+                                        );
+                                        setModalState(() {
+                                          selectedCategoryId = picked.id;
+                                          selectedCategoryName =
+                                              picked.localizedName(
+                                                  currentLocale);
+                                        });
+                                      }
+                                    },
+                                  ),
+                                ),
                         ),
 
                         const SizedBox(height: 14),
@@ -823,49 +1231,56 @@ class _RestaurantProfileManagePageState
                         SizedBox(
                           height: 50,
                           child: ElevatedButton(
-                            onPressed: () {
-                              final name = nameController.text.trim();
-                              final desc = descController.text.trim();
-                              if (name.isEmpty) return;
+                            onPressed: isSaving
+                                ? null
+                                : () async {
+                                    final name = nameController.text.trim();
+                                    final desc = descController.text.trim();
+                                    if (name.isEmpty) return;
 
-                              setState(() {
-                                _restaurantName = name;
-                                _category = selectedCategory;
-                                _description = desc;
-                              });
+                                    setModalState(() => isSaving = true);
+                                    final ok = await _submitRestaurantUpdate(
+                                      restaurantName: name,
+                                      categoryId: selectedCategoryId,
+                                      categoryName: selectedCategoryName,
+                                      description: desc,
+                                    );
 
-                              Navigator.pop(ctx);
-
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Basic information updated successfully!',
-                                    style: _poppins(color: Colors.white),
-                                  ),
-                                  backgroundColor: AppColors.navy,
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  duration: const Duration(seconds: 2),
-                                ),
-                              );
-                            },
+                                    if (!ctx.mounted) return;
+                                    if (ok) {
+                                      Navigator.pop(ctx);
+                                    } else {
+                                      setModalState(() => isSaving = false);
+                                    }
+                                  },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.coral,
+                              disabledBackgroundColor:
+                                  AppColors.coral.withValues(alpha: 0.85),
                               foregroundColor: Colors.white,
                               elevation: 0,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            child: Text(
-                              'Save changes',
-                              style: _poppins(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                            child: isSaving
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.4,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        Colors.white,
+                                      ),
+                                    ),
+                                  )
+                                : Text(
+                                    'Save changes',
+                                    style: _poppins(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                           ),
                         ),
                       ],
@@ -880,236 +1295,239 @@ class _RestaurantProfileManagePageState
     );
   }
 
-  /// Edit Location sheet
-  void _showEditLocationSheet() {
-    HapticFeedback.lightImpact();
-    final addressController = TextEditingController(text: _address);
+  Future<bool> _submitRestaurantUpdate({
+    String? restaurantName,
+    String? categoryId,
+    String? categoryName,
+    String? description,
+    String? address,
+    String? coverImage,
+    String? profileImage,
+  }) async {
+    final request = UpdateRestaurantProfileRequest(
+      restaurantName: restaurantName ?? _restaurantName,
+      categoryId: categoryId ?? _categoryId,
+      address: address ?? _address,
+      city: _city,
+      postalCode: _postalCode,
+      countryCode: _countryCode,
+      latitude: _latitude,
+      longitude: _longitude,
+      description: description ?? _description,
+      phone: _phone,
+      coverImage: coverImage ?? _coverImageUrl,
+      profileImage: profileImage ?? _profileImageUrl,
+      images: const [],
+    );
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom,
-          ),
-          child: Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 30),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: AppColors.line,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Edit location',
-                        style: _poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () => Navigator.pop(ctx),
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.line),
-                          ),
-                          child: const Center(
-                            child: Icon(
-                              LucideIcons.x,
-                              size: 18,
-                              color: AppColors.navy,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  _buildFieldLabel('Restaurant address'),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: addressController,
-                    style: _poppins(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.navy,
-                    ),
-                    decoration: _buildInputDecoration(
-                      hintText: 'Enter street, city, postal code',
-                    ),
-                  ),
-                  const SizedBox(height: 22),
-                  SizedBox(
-                    height: 50,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        final addr = addressController.text.trim();
-                        if (addr.isNotEmpty) {
-                          setState(() => _address = addr);
-                        }
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Location updated successfully!',
-                              style: _poppins(color: Colors.white),
-                            ),
-                            backgroundColor: AppColors.navy,
-                            behavior: SnackBarBehavior.floating,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.coral,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: Text(
-                        'Save location',
-                        style: _poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+    try {
+      final storage = await TokenStorageService.getInstance();
+      final token = await storage.getAccessToken();
+
+      if (token == null || token.trim().isEmpty) {
+        if (mounted) {
+          setState(() {
+            _restaurantName = request.restaurantName;
+            if (request.categoryId.isNotEmpty) _categoryId = request.categoryId;
+            if (categoryName != null && categoryName.isNotEmpty) {
+              _category = categoryName;
+            }
+            _description = request.description;
+            _address = request.address;
+            if (coverImage != null && coverImage.isNotEmpty) {
+              _coverImageUrl = coverImage;
+            }
+            if (profileImage != null && profileImage.isNotEmpty) {
+              _profileImageUrl = profileImage;
+            }
+          });
+        }
+        return true;
+      }
+
+      final response = await _repository.updateProfile(
+        authToken: token,
+        request: request,
+      );
+
+      if (!mounted) return false;
+
+      if (response.data != null) {
+        _applyProfileData(response.data!);
+        if (coverImage != null &&
+            coverImage.isNotEmpty &&
+            _coverImageUrl.isEmpty) {
+          setState(() => _coverImageUrl = coverImage);
+        }
+        if (profileImage != null &&
+            profileImage.isNotEmpty &&
+            _profileImageUrl.isEmpty) {
+          setState(() => _profileImageUrl = profileImage);
+        }
+      } else {
+        setState(() {
+          _restaurantName = request.restaurantName;
+          if (request.categoryId.isNotEmpty) _categoryId = request.categoryId;
+          if (categoryName != null && categoryName.isNotEmpty) {
+            _category = categoryName;
+          }
+          _description = request.description;
+          _address = request.address;
+          if (coverImage != null && coverImage.isNotEmpty) {
+            _coverImageUrl = coverImage;
+          }
+          if (profileImage != null && profileImage.isNotEmpty) {
+            _profileImageUrl = profileImage;
+          }
+        });
+      }
+
+      showTopSnackBar(
+        context,
+        message: response.message.isNotEmpty
+            ? response.message
+            : 'Restaurant profile updated successfully',
+        isSuccess: true,
+      );
+      return true;
+    } catch (e) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: e.toString(),
+          isSuccess: false,
+        );
+      }
+      return false;
+    }
+  }
+
+  Widget _buildCoverImageWidget() {
+    Widget fallback() => Image.asset(
+          _coverAsset,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => Container(
+            color: const Color(0xFF2E4A3A),
+            child: const Center(
+              child: Icon(
+                LucideIcons.utensils,
+                size: 48,
+                color: Colors.white38,
               ),
             ),
           ),
         );
-      },
+
+    String url = _coverImageUrl.trim();
+    if (url.isEmpty) return fallback();
+    if (url.startsWith('/uploads/')) {
+      url = '${ApiEndpoints.baseUrl}$url';
+    } else if (url.startsWith('uploads/')) {
+      url = '${ApiEndpoints.baseUrl}/$url';
+    }
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return Image.network(
+        url,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback(),
+      );
+    }
+    return Image.file(
+      File(url),
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => fallback(),
     );
   }
 
-  /// Change Cover bottom sheet
-  void _showChangeCoverSheet() {
-    HapticFeedback.lightImpact();
-    final covers = [
-      {'title': 'Dining interior', 'asset': 'assets/interior.jpg'},
-      {'title': 'Terrace & outdoor', 'asset': 'assets/terrace.jpg'},
-      {'title': 'Bar & ambience', 'asset': 'assets/dining.jpg'},
-      {'title': 'Grill & kitchen', 'asset': 'assets/grill.jpg'},
-    ];
-
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 30),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: AppColors.line,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Text(
-                  'Change cover image',
-                  style: _poppins(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navy,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                ...covers.map((c) {
-                  final isSelected = _coverAsset == c['asset'];
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.asset(
-                        c['asset']!,
-                        width: 52,
-                        height: 40,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    title: Text(
-                      c['title']!,
-                      style: _poppins(
-                        fontSize: 14,
-                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                        color: AppColors.navy,
-                      ),
-                    ),
-                    trailing: isSelected
-                        ? const Icon(LucideIcons.checkCircle, color: AppColors.coral)
-                        : null,
-                    onTap: () {
-                      setState(() {
-                        _coverAsset = c['asset']!;
-                      });
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Cover image updated!',
-                            style: _poppins(color: Colors.white),
-                          ),
-                          backgroundColor: AppColors.navy,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                }),
-              ],
+  Widget _buildProfileLogoWidget() {
+    Widget fallback() => Center(
+          child: Text(
+            _getInitials(_restaurantName),
+            style: _poppins(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
             ),
           ),
         );
-      },
+
+    String url = _profileImageUrl.trim();
+    if (url.isEmpty) return fallback();
+    if (url.startsWith('/uploads/')) {
+      url = '${ApiEndpoints.baseUrl}$url';
+    } else if (url.startsWith('uploads/')) {
+      url = '${ApiEndpoints.baseUrl}/$url';
+    }
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return Image.network(
+        url,
+        fit: BoxFit.cover,
+        width: 64,
+        height: 64,
+        errorBuilder: (_, _, _) => fallback(),
+      );
+    }
+    return Image.file(
+      File(url),
+      fit: BoxFit.cover,
+      width: 64,
+      height: 64,
+      errorBuilder: (_, _, _) => fallback(),
     );
+  }
+
+  Future<void> _onPickCoverImage() async {
+    HapticFeedback.lightImpact();
+    try {
+      final picked = await FilePicker.pickFile(type: FileType.image);
+      final path = picked?.path;
+      if (path == null || path.trim().isEmpty || !mounted) return;
+
+      setState(() {
+        _coverImageUrl = path;
+        _isUpdatingCover = true;
+      });
+      await _submitRestaurantUpdate(coverImage: path);
+    } catch (_) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: 'Failed to pick cover image',
+          isSuccess: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingCover = false);
+      }
+    }
+  }
+
+  Future<void> _onPickProfileImage() async {
+    HapticFeedback.lightImpact();
+    try {
+      final picked = await FilePicker.pickFile(type: FileType.image);
+      final path = picked?.path;
+      if (path == null || path.trim().isEmpty || !mounted) return;
+
+      setState(() {
+        _profileImageUrl = path;
+        _isUpdatingProfileImage = true;
+      });
+      await _submitRestaurantUpdate(profileImage: path);
+    } catch (_) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: 'Failed to pick profile image',
+          isSuccess: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingProfileImage = false);
+      }
+    }
   }
 
   /// Manage gallery images sheet

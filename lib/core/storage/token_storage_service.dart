@@ -352,6 +352,15 @@ class TokenStorageService {
     await prefs.setString(_keyDisplayName, displayName);
   }
 
+  Future<void> updateAvatarUrl(String? avatarUrl) async {
+    final prefs = await _getPrefs();
+    if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
+      await prefs.setString(_keyAvatarUrl, avatarUrl.trim());
+    } else {
+      await prefs.remove(_keyAvatarUrl);
+    }
+  }
+
   Future<Map<String, String?>> getUserData() async {
     final prefs = await _getPrefs();
     return {

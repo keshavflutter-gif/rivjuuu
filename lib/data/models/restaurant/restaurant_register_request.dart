@@ -9,6 +9,8 @@ class RestaurantRegisterRequest extends Equatable {
   final String? categoryId;
   final String address;
   final String city;
+  final String? postalCode;
+  final String? countryCode;
   final String? latitude;
   final String? longitude;
   final String? description;
@@ -24,7 +26,9 @@ class RestaurantRegisterRequest extends Equatable {
     required this.restaurantName,
     this.categoryId,
     required this.address,
-    this.city = 'Budapest',
+    this.city = '',
+    this.postalCode,
+    this.countryCode,
     this.latitude,
     this.longitude,
     this.description,
@@ -43,13 +47,19 @@ class RestaurantRegisterRequest extends Equatable {
       'restaurantName': restaurantName.trim(),
       if (categoryId != null && categoryId!.isNotEmpty) 'categoryId': categoryId,
       'address': address.trim(),
-      'city': city.trim().isNotEmpty ? city.trim() : 'Budapest',
+      if (city.trim().isNotEmpty) 'city': city.trim(),
+      if (postalCode != null && postalCode!.trim().isNotEmpty)
+        'postalCode': postalCode!.trim(),
+      if (countryCode != null && countryCode!.trim().isNotEmpty)
+        'countryCode': countryCode!.trim(),
       if (latitude != null) 'latitude': latitude,
       if (longitude != null) 'longitude': longitude,
       if (description != null && description!.isNotEmpty)
         'description': description,
-      if (businessDetails != null && businessDetails!.isNotEmpty)
+      if (businessDetails != null && businessDetails!.isNotEmpty) ...{
+        'businessDetail': businessDetails,
         'businessDetails': businessDetails,
+      },
       if (documentUrl != null && documentUrl!.isNotEmpty)
         'documentUrl': documentUrl,
       'acceptTerms': acceptTerms,
@@ -66,6 +76,8 @@ class RestaurantRegisterRequest extends Equatable {
         categoryId,
         address,
         city,
+        postalCode,
+        countryCode,
         latitude,
         longitude,
         description,

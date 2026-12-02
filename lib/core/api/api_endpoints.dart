@@ -16,6 +16,15 @@ class ApiEndpoints {
   /// Customer Profile Endpoint
   static const String customerProfile = '/customer/profile';
 
+  /// Customer Settings Endpoint
+  static const String customerSettings = '/customer/settings';
+
+  /// Restaurant Settings Endpoint
+  static const String restaurantSettings = '/restaurant/settings';
+
+  /// Restaurant Profile Endpoint
+  static const String restaurantProfile = '/restaurant/profile';
+
   /// Login Endpoint
   static const String login = '/auth/login';
 
@@ -27,6 +36,9 @@ class ApiEndpoints {
   static String get fullRegisterRestaurantUrl => '$baseUrl$registerRestaurant';
   static String get fullRestaurantCategoryUrl => '$baseUrl$restaurantCategory';
   static String get fullCustomerProfileUrl => '$baseUrl$customerProfile';
+  static String get fullCustomerSettingsUrl => '$baseUrl$customerSettings';
+  static String get fullRestaurantSettingsUrl => '$baseUrl$restaurantSettings';
+  static String get fullRestaurantProfileUrl => '$baseUrl$restaurantProfile';
   static String get fullLoginUrl => '$baseUrl$login';
   static String get fullLogoutUrl => '$baseUrl$logout';
 

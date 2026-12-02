@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -18,6 +20,7 @@ class EditProfileView extends StatefulWidget {
 class _EditProfileViewState extends State<EditProfileView> {
   late final TextEditingController _nameController;
   bool _isSaving = false;
+  String? _selectedImagePath;
 
   @override
   void initState() {
@@ -32,6 +35,29 @@ class _EditProfileViewState extends State<EditProfileView> {
     super.dispose();
   }
 
+  Future<void> _pickImage() async {
+    if (_isSaving) return;
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.image,
+      );
+      final path = file?.path;
+      if (path != null && path.trim().isNotEmpty && mounted) {
+        setState(() {
+          _selectedImagePath = path;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: 'Failed to pick image',
+          isSuccess: false,
+        );
+      }
+    }
+  }
+
   void _onSave() async {
     final newName = _nameController.text.trim();
     if (newName.isEmpty || _isSaving) return;
@@ -41,7 +67,11 @@ class _EditProfileViewState extends State<EditProfileView> {
 
     final completer = Completer<String>();
     context.read<ProfileBloc>().add(
-      ProfileNameUpdated(newName, completer: completer),
+      ProfileNameUpdated(
+        newName,
+        avatarUrl: _selectedImagePath,
+        completer: completer,
+      ),
     );
 
     // Show top snackbar immediately so UI/tests respond instantly
@@ -149,30 +179,15 @@ class _EditProfileViewState extends State<EditProfileView> {
                                     ),
                                   ],
                                 ),
-                                child: Center(
-                                  child: Text(
-                                    profile.initials,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFFFE552E),
-                                    ),
-                                  ),
+                                child: ClipOval(
+                                  child: _buildAvatarContent(profile.initials, profile.avatarUrl),
                                 ),
                               ),
                               Positioned(
                                 right: 0,
                                 bottom: 0,
                                 child: GestureDetector(
-                                  onTap: () {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Change photo'),
-                                        duration: Duration(seconds: 1),
-                                        backgroundColor: AppColors.navy,
-                                      ),
-                                    );
-                                  },
+                                  onTap: _pickImage,
                                   child: Container(
                                     width: 32,
                                     height: 32,
@@ -348,6 +363,51 @@ class _EditProfileViewState extends State<EditProfileView> {
         ),
       ),
     );
+  }
+
+  Widget _buildAvatarContent(String initials, String? avatarUrl) {
+    Widget fallback() => Center(
+          child: Text(
+            initials,
+            style: GoogleFonts.poppins(
+              fontSize: 32,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFFFE552E),
+            ),
+          ),
+        );
+
+    if (_selectedImagePath != null) {
+      return Image.file(
+        File(_selectedImagePath!),
+        fit: BoxFit.cover,
+        width: 92,
+        height: 92,
+        errorBuilder: (_, _, _) => fallback(),
+      );
+    }
+
+    if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
+      final url = avatarUrl.trim();
+      if (url.startsWith('http://') || url.startsWith('https://')) {
+        return Image.network(
+          url,
+          fit: BoxFit.cover,
+          width: 92,
+          height: 92,
+          errorBuilder: (_, _, _) => fallback(),
+        );
+      }
+      return Image.file(
+        File(url),
+        fit: BoxFit.cover,
+        width: 92,
+        height: 92,
+        errorBuilder: (_, _, _) => fallback(),
+      );
+    }
+
+    return fallback();
   }
 }
 

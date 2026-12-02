@@ -20,7 +20,7 @@ class RivjuuuApp extends StatelessWidget {
     this.languageBloc,
     this.networkBloc,
   });
-
+  
   @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(

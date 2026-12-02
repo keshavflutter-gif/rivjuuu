@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:rivjuuu/core/constants/app_colors.dart';
@@ -40,34 +41,7 @@ class ProfileHeaderWidget extends StatelessWidget {
               ],
             ),
             child: ClipOval(
-              child: profile.avatarUrl != null &&
-                      profile.avatarUrl!.trim().isNotEmpty
-                  ? Image.network(
-                      profile.avatarUrl!,
-                      fit: BoxFit.cover,
-                      width: 60,
-                      height: 60,
-                      errorBuilder: (context, error, stackTrace) => Center(
-                        child: Text(
-                          profile.initials,
-                          style: GoogleFonts.poppins(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFFFE552E),
-                          ),
-                        ),
-                      ),
-                    )
-                  : Center(
-                      child: Text(
-                        profile.initials,
-                        style: GoogleFonts.poppins(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFFFE552E),
-                        ),
-                      ),
-                    ),
+              child: _buildAvatar(profile),
             ),
           ),
           const SizedBox(width: 14),
@@ -133,6 +107,42 @@ class ProfileHeaderWidget extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildAvatar(UserProfileModel profile) {
+    Widget fallback() => Center(
+          child: Text(
+            profile.initials,
+            style: GoogleFonts.poppins(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFFFE552E),
+            ),
+          ),
+        );
+
+    final avatarUrl = profile.avatarUrl?.trim();
+    if (avatarUrl == null || avatarUrl.isEmpty) {
+      return fallback();
+    }
+
+    if (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://')) {
+      return Image.network(
+        avatarUrl,
+        fit: BoxFit.cover,
+        width: 60,
+        height: 60,
+        errorBuilder: (context, error, stackTrace) => fallback(),
+      );
+    }
+
+    return Image.file(
+      File(avatarUrl),
+      fit: BoxFit.cover,
+      width: 60,
+      height: 60,
+      errorBuilder: (context, error, stackTrace) => fallback(),
     );
   }
 }

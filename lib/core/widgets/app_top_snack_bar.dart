@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../constants/app_colors.dart';
 import '../utils/localized_messages.dart';
 
 OverlayEntry? _activeTopSnackBarEntry;
@@ -127,11 +126,13 @@ class _TopSnackBarWidgetState extends State<_TopSnackBarWidget>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: AppColors.navy,
+                color: widget.isSuccess
+                    ? const Color(0xFF1F7A45)
+                    : const Color(0xFFE03131),
                 borderRadius: BorderRadius.circular(14),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.25),
+                    color: Colors.black.withValues(alpha: 0.2),
                     blurRadius: 24,
                     offset: const Offset(0, 10),
                   ),
@@ -143,9 +144,7 @@ class _TopSnackBarWidgetState extends State<_TopSnackBarWidget>
                     widget.isSuccess
                         ? Icons.check_circle_outline_rounded
                         : Icons.error_outline_rounded,
-                    color: widget.isSuccess
-                        ? const Color(0xFF49D17D)
-                        : const Color(0xFFEF4444),
+                    color: Colors.white,
                     size: 22,
                   ),
                   const SizedBox(width: 12),

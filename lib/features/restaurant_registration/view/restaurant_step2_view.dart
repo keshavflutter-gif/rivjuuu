@@ -3,11 +3,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/extensions/localization_extension.dart';
+import '../../../core/routes/app_router.dart';
 import '../../../core/utils/localized_messages.dart';
 import '../../../data/models/restaurant/restaurant_category_model.dart';
 import '../bloc/restaurant_signup_bloc.dart';
 import '../bloc/restaurant_signup_event.dart';
 import '../bloc/restaurant_signup_state.dart';
+import '../location/models/picked_location_model.dart';
 
 class RestaurantStep2View extends StatefulWidget {
   const RestaurantStep2View({super.key});
@@ -186,32 +188,26 @@ class _RestaurantStep2ViewState extends State<RestaurantStep2View>
     );
   }
 
-  void _onSetLocation(BuildContext context) {
+  Future<void> _onSetLocation(BuildContext context) async {
     final bloc = context.read<RestaurantSignupBloc>();
-    final addressText = _addressController.text.trim();
-    final label =
-        addressText.isNotEmpty ? addressText : 'Fő utca 12, Hungary';
+    final picked = await Navigator.of(context).pushNamed<PickedLocation>(
+      AppRoutes.selectRestaurantLocation,
+      arguments: <String, double?>{
+        'latitude': bloc.state.latitude,
+        'longitude': bloc.state.longitude,
+      },
+    );
+    if (picked == null || !mounted) return;
 
     bloc.add(RestaurantLocationChanged(
-      latitude: 47.4979,
-      longitude: 19.0402,
-      locationLabel: label,
+      latitude: picked.latitude,
+      longitude: picked.longitude,
+      locationLabel: picked.displayLabel,
+      address: picked.address,
+      city: picked.city,
+      postalCode: picked.postalCode,
+      countryCode: picked.countryCode,
     ));
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 2),
-        content: Text(
-          LocalizedMessages.get(context, 'Location pinned: $label'),
-          style: GoogleFonts.poppins(color: Colors.white),
-        ),
-        backgroundColor: const Color(0xFF1F7A45),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
-      ),
-    );
   }
 
   @override
@@ -398,49 +394,68 @@ class _RestaurantStep2ViewState extends State<RestaurantStep2View>
               buildWhen: (prev, curr) =>
                   prev.locationLabel != curr.locationLabel ||
                   prev.latitude != curr.latitude ||
+                  prev.longitude != curr.longitude ||
                   prev.validationErrors['restaurantLocation'] !=
                       curr.validationErrors['restaurantLocation'],
               builder: (context, state) {
-                final hasLocation = (state.locationLabel != null &&
-                        state.locationLabel!.isNotEmpty &&
-                        state.locationLabel != 'Set location on map') ||
-                    (state.latitude != null && state.longitude != null);
-                final locationText = state.locationLabel?.isNotEmpty == true
-                    ? state.locationLabel!
+                final hasLocation = state.hasValidLocation;
+                final locationText = hasLocation
+                    ? (state.locationLabel?.isNotEmpty == true
+                        ? state.locationLabel!
+                        : '${state.latitude!.toStringAsFixed(5)}, ${state.longitude!.toStringAsFixed(5)}')
                     : context.l10n.setLocationOnMap;
                 final errorText = state.validationErrors['restaurantLocation'];
 
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      context.l10n.restaurantLocationLabel,
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.navy,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          context.l10n.restaurantLocationLabel,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => _onSetLocation(context),
+                          child: Text(
+                            hasLocation ? 'Change Location' : 'Select Location',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.coral,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 7),
                     GestureDetector(
                       onTap: () => _onSetLocation(context),
                       child: Container(
-                        height: 72,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        constraints: const BoxConstraints(minHeight: 72),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFEEF0EE),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: errorText != null
                                 ? AppColors.coral
-                                : AppColors.line,
+                                : (hasLocation ? AppColors.green : AppColors.line),
                           ),
                         ),
                         child: Stack(
                           alignment: Alignment.center,
                           children: [
                             CustomPaint(
-                              size: const Size(double.infinity, 72),
+                              size: const Size(double.infinity, 48),
                               painter: _MapPatternPainter(),
                             ),
                             Row(
@@ -455,28 +470,40 @@ class _RestaurantStep2ViewState extends State<RestaurantStep2View>
                                       : AppColors.coral,
                                   size: 20,
                                 ),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    locationText,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.navy,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        locationText,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.navy,
+                                        ),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      if (hasLocation)
+                                        Text(
+                                          'Lat: ${state.latitude!.toStringAsFixed(5)}, Lng: ${state.longitude!.toStringAsFixed(5)}',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 11,
+                                            color: AppColors.text,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: AppColors.navy,
+                                  size: 22,
+                                ),
                               ],
-                            ),
-                            const Positioned(
-                              right: 0,
-                              child: Icon(
-                                Icons.chevron_right_rounded,
-                                color: AppColors.navy,
-                                size: 22,
-                              ),
                             ),
                           ],
                         ),

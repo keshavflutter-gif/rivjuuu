@@ -160,10 +160,29 @@ class RestaurantSignupBloc
   ) {
     final errors = Map<String, String>.from(state.validationErrors)
       ..remove('restaurantLocation');
+
+    final hasNewAddress =
+        event.address != null && event.address!.trim().isNotEmpty;
+    if (hasNewAddress) {
+      errors.remove('restaurantAddress');
+    }
+
     emit(state.copyWith(
       latitude: event.latitude,
       longitude: event.longitude,
       locationLabel: event.locationLabel,
+      restaurantAddress: hasNewAddress ? event.address!.trim() : null,
+      city: (event.city != null && event.city!.trim().isNotEmpty)
+          ? event.city!.trim()
+          : null,
+      postalCode:
+          (event.postalCode != null && event.postalCode!.trim().isNotEmpty)
+              ? event.postalCode!.trim()
+              : null,
+      countryCode:
+          (event.countryCode != null && event.countryCode!.trim().isNotEmpty)
+              ? event.countryCode!.trim()
+              : null,
       validationErrors: errors,
     ));
   }
@@ -256,6 +275,11 @@ class RestaurantSignupBloc
 
         if (state.restaurantAddress.trim().isEmpty) {
           errors['restaurantAddress'] = 'Address is required';
+        }
+
+        if (!state.hasValidLocation) {
+          errors['restaurantLocation'] =
+              'Please select restaurant location on the map';
         }
         break;
 

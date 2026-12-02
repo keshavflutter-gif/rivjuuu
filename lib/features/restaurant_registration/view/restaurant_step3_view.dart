@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -36,25 +37,58 @@ class _RestaurantStep3ViewState extends State<RestaurantStep3View>
     super.dispose();
   }
 
-  void _onUpload(BuildContext context) {
+  Future<void> _onUpload(BuildContext context) async {
     final bloc = context.read<RestaurantSignupBloc>();
-    const fileName = 'business_license_certificate.pdf';
-    bloc.add(const SupportingDocumentChanged(fileName));
+    try {
+      final picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'],
+      );
+      if (picked == null) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 2),
-        content: Text(
-          LocalizedMessages.get(context, 'Uploaded: $fileName'),
-          style: GoogleFonts.poppins(color: Colors.white),
+      final filePath = picked.path;
+      if (filePath == null || filePath.trim().isEmpty) return;
+
+      bloc.add(SupportingDocumentChanged(filePath));
+
+      if (!context.mounted) return;
+      final displayName = _extractFileName(filePath);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            LocalizedMessages.get(context, 'Uploaded: $displayName'),
+            style: GoogleFonts.poppins(color: Colors.white),
+          ),
+          backgroundColor: const Color(0xFF1F7A45),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
-        backgroundColor: const Color(0xFF1F7A45),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            'Failed to pick document. Please try again.',
+            style: GoogleFonts.poppins(color: Colors.white),
+          ),
+          backgroundColor: const Color(0xFFE03131),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
-      ),
-    );
+      );
+    }
+  }
+
+  String _extractFileName(String path) {
+    final normalized = path.replaceAll('\\', '/');
+    return normalized.split('/').last;
   }
 
   @override
@@ -260,12 +294,17 @@ class _RestaurantStep3ViewState extends State<RestaurantStep3View>
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              hasFile ? fileName! : context.l10n.uploadFileButton,
+                              hasFile
+                                  ? _extractFileName(fileName!)
+                                  : context.l10n.uploadFileButton,
                               style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.navy,
                               ),
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
                             Text(

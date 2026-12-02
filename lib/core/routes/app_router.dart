@@ -37,6 +37,8 @@ import '../../features/profile/view/settings_page.dart';
 import '../../features/rewards/view/my_rewards_page.dart';
 import '../../features/rewards/view/loyalty_detail_page.dart';
 import '../../features/rewards/view/reward_redeemed_page.dart';
+import '../../features/restaurant_registration/location/models/picked_location_model.dart';
+import '../../features/restaurant_registration/location/view/select_restaurant_location_page.dart';
 import '../../features/restaurant_registration/models/restaurant_registration_data.dart';
 import '../../features/restaurant_registration/view/restaurant_step1_page.dart';
 import '../../features/restaurant_registration/view/restaurant_step2_page.dart';
@@ -113,6 +115,7 @@ class AppRoutes {
   static const String restaurantSignUpStep2 = '/restaurant-sign-up-2';
   static const String restaurantSignUpStep3 = '/restaurant-sign-up-3';
   static const String restaurantSignUpStep4 = '/restaurant-sign-up-4';
+  static const String selectRestaurantLocation = '/select-restaurant-location';
   static const String registrationPending = '/registration-pending';
   static const String registrationApproved = '/registration-approved';
   static const String registrationRejected = '/registration-rejected';
@@ -727,6 +730,15 @@ class AppRoutes {
             );
             return SlideTransition(position: offsetAnim, child: child);
           },
+        );
+      case selectRestaurantLocation:
+        final args = settings.arguments as Map<String, double?>?;
+        return MaterialPageRoute<PickedLocation>(
+          builder: (_) => SelectRestaurantLocationPage(
+            initialLatitude: args?['latitude'],
+            initialLongitude: args?['longitude'],
+          ),
+          settings: settings,
         );
       case restaurantSignUpStep4:
         final data = settings.arguments as RestaurantRegistrationData?;
