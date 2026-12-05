@@ -53,6 +53,7 @@ import '../../features/restaurant_coupons/view/restaurant_coupons_page.dart';
 import '../../features/restaurant_coupons/view/restaurant_coupon_form_page.dart';
 import '../../features/restaurant_coupons/view/restaurant_coupon_detail_page.dart';
 import '../../features/restaurant_profile/view/restaurant_account_page.dart';
+import '../../features/restaurant_profile/view/restaurant_menu_categories_page.dart';
 import '../../features/restaurant_profile/view/restaurant_menu_manage_page.dart';
 import '../../features/restaurant_profile/view/restaurant_subscription_page.dart';
 import '../../features/restaurant_profile/view/restaurant_statistics_page.dart';
@@ -127,6 +128,7 @@ class AppRoutes {
   static const String restaurantAccount = '/restaurant-account';
   static const String restaurantProfileManage = '/restaurant-profile-manage';
   static const String restaurantMenuManage = '/restaurant-menu-manage';
+  static const String restaurantMenuCategories = '/restaurant-menu-categories';
   static const String restaurantSubscription = '/restaurant-subscription';
   static const String restaurantStatistics = '/restaurant-statistics';
   static const String restaurantLoyalty = '/restaurant-loyalty';
@@ -868,6 +870,15 @@ class AppRoutes {
             );
             return SlideTransition(position: offsetAnim, child: child);
           },
+        );
+      case restaurantMenuCategories:
+        final args = settings.arguments as RestaurantMenuCategoriesArgs?;
+        return MaterialPageRoute<List<MenuCategoryModel>>(
+          builder: (_) => RestaurantMenuCategoriesPage(
+            initialCategories: args?.categories ?? const [],
+            itemCountsByCategoryId: args?.itemCountsByCategoryId ?? const {},
+          ),
+          settings: settings,
         );
       case restaurantAccount:
         final data = settings.arguments as RestaurantRegistrationData?;

@@ -366,3 +366,31 @@ class UpdateRestaurantProfileRequest extends Equatable {
       ];
 }
 
+class DeleteRestaurantImageResponse extends Equatable {
+  final int success;
+  final String message;
+  final String? deletedId;
+
+  const DeleteRestaurantImageResponse({
+    required this.success,
+    required this.message,
+    this.deletedId,
+  });
+
+  bool get isSuccess => success == 1;
+
+  factory DeleteRestaurantImageResponse.fromJson(Map<String, dynamic> json) {
+    final data = json['data'];
+    return DeleteRestaurantImageResponse(
+      success: json['success'] is int
+          ? json['success'] as int
+          : int.tryParse(json['success']?.toString() ?? '0') ?? 0,
+      message: json['message'] as String? ?? '',
+      deletedId: data is Map<String, dynamic> ? data['id'] as String? : null,
+    );
+  }
+
+  @override
+  List<Object?> get props => [success, message, deletedId];
+}
+

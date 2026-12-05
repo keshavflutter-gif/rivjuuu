@@ -14,6 +14,11 @@ abstract class RestaurantProfileRepository {
     required UpdateRestaurantProfileRequest request,
   });
 
+  Future<DeleteRestaurantImageResponse> deleteGalleryImage({
+    required String imageId,
+    required String authToken,
+  });
+
   Future<List<RestaurantCategoryModel>> getCategories({String? locale});
 }
 
@@ -43,6 +48,17 @@ class DefaultRestaurantProfileRepository
     required UpdateRestaurantProfileRequest request,
   }) {
     return _service.updateProfile(authToken: authToken, request: request);
+  }
+
+  @override
+  Future<DeleteRestaurantImageResponse> deleteGalleryImage({
+    required String imageId,
+    required String authToken,
+  }) {
+    return _service.deleteGalleryImage(
+      imageId: imageId,
+      authToken: authToken,
+    );
   }
 
   @override

@@ -44,6 +44,10 @@ class MockRestaurantProfileRepository implements RestaurantProfileRepository {
     String authToken,
     UpdateRestaurantProfileRequest request,
   )? onUpdate;
+  final FutureOr<DeleteRestaurantImageResponse> Function(
+    String imageId,
+    String authToken,
+  )? onDeleteImage;
 
   MockRestaurantProfileRepository({
     this.profileData,
@@ -60,7 +64,23 @@ class MockRestaurantProfileRepository implements RestaurantProfileRepository {
       ),
     ],
     this.onUpdate,
+    this.onDeleteImage,
   });
+
+  @override
+  Future<DeleteRestaurantImageResponse> deleteGalleryImage({
+    required String imageId,
+    required String authToken,
+  }) async {
+    if (onDeleteImage != null) {
+      return await onDeleteImage!(imageId, authToken);
+    }
+    return DeleteRestaurantImageResponse(
+      success: 1,
+      message: 'Image deleted successfully',
+      deletedId: imageId,
+    );
+  }
 
   @override
   Future<RestaurantProfileData?> getRestaurantDetail({
@@ -167,6 +187,18 @@ void main() {
       expect(parsed.data?.latitude, 23.0225);
       expect(parsed.data?.longitude, 72.5714);
       expect(parsed.data?.completeness?.percentage, 100);
+    });
+
+    test('deserializes DELETE /restaurant/images/{id} response', () {
+      final json = {
+        'success': 1,
+        'message': 'Image deleted successfully',
+        'data': {'id': '3311efc5-8138-42fb-8757-3afb97f85a10'},
+      };
+      final parsed = DeleteRestaurantImageResponse.fromJson(json);
+      expect(parsed.isSuccess, isTrue);
+      expect(parsed.message, 'Image deleted successfully');
+      expect(parsed.deletedId, '3311efc5-8138-42fb-8757-3afb97f85a10');
     });
   });
 

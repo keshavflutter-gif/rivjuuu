@@ -172,6 +172,48 @@ class RestaurantProfileService {
     }
   }
 
+  /// Executes DELETE /restaurant/images/{id} with authToken
+  Future<DeleteRestaurantImageResponse> deleteGalleryImage({
+    required String imageId,
+    required String authToken,
+  }) async {
+    try {
+      final token = _cleanToken(authToken);
+      final response = await _apiClient.dio.delete(
+        '/restaurant/images/$imageId',
+        options: Options(
+          headers: {
+            if (token.isNotEmpty) ...{
+              'Authorization': 'Bearer $token',
+              'authToken': token,
+            },
+          },
+        ),
+      );
+
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        final parsed = DeleteRestaurantImageResponse.fromJson(data);
+        if (parsed.isSuccess) {
+          return parsed;
+        }
+        throw ApiException(
+          message: parsed.message.isNotEmpty
+              ? parsed.message
+              : 'Failed to delete image.',
+        );
+      }
+      throw const ApiException(
+        message: 'Invalid delete image response format from server.',
+      );
+    } on DioException catch (dioError) {
+      throw ApiException.fromDioException(dioError);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException(message: e.toString());
+    }
+  }
+
   /// Executes GET /restaurant-category
   Future<List<RestaurantCategoryModel>> getCategories({String? locale}) {
     return _restaurantService.getCategories(locale: locale);

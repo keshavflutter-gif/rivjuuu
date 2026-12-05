@@ -60,7 +60,6 @@ class _LoginViewState extends State<LoginView> {
   @override
   Widget build(BuildContext context) {
     final screenSize = MediaQuery.sizeOf(context);
-    final topPadding = MediaQuery.paddingOf(context).top;
     final scale = (screenSize.width / 390.0).clamp(0.85, 1.25);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -194,117 +193,130 @@ class _LoginViewState extends State<LoginView> {
         },
         child: Scaffold(
           backgroundColor: AppColors.cream,
-          body: Stack(
-            children: [
-              // 1. Decorative top-right plate image (clipped to screen edge)
-              Positioned(
-                right: -52 * scale,
-                top: topPadding + 10,
-                child: Container(
-                  width: 168 * scale,
-                  height: 168 * scale,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Color.fromRGBO(60, 40, 20, 0.16),
-                        blurRadius: 34,
-                        offset: Offset(0, 14),
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: Image.asset(
-                      AppAssets.plate,
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(0.24, -0.84),
-                    ),
-                  ),
-                ),
-              ),
-
-              // 2. Language selector button (hovering over top right)
-              Positioned(
-                right: 18 * scale,
-                top: topPadding + 10,
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: () {
-                      Navigator.of(context).pushNamed(AppRoutes.language);
-                    },
-                    borderRadius: BorderRadius.circular(18),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // 1. Decorative top-right plate image (scrolls with header so TextFields never overlap it)
+                  Positioned(
+                    right: -52 * scale,
+                    top: 10,
                     child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.94),
+                      width: 168 * scale,
+                      height: 168 * scale,
+                      decoration: const BoxDecoration(
                         shape: BoxShape.circle,
-                        boxShadow: const [
+                        boxShadow: [
                           BoxShadow(
-                            color: Color.fromRGBO(0, 0, 0, 0.12),
-                            blurRadius: 8,
-                            offset: Offset(0, 2),
+                            color: Color.fromRGBO(60, 40, 20, 0.16),
+                            blurRadius: 34,
+                            offset: Offset(0, 14),
                           ),
                         ],
                       ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.language,
-                          size: 20,
-                          color: AppColors.navy,
+                      child: ClipOval(
+                        child: Image.asset(
+                          AppAssets.plate,
+                          fit: BoxFit.cover,
+                          alignment: const Alignment(0.24, -0.84),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
 
-              // 3. Main scrollable content
-              SafeArea(
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(height: 14 * scale),
-
-                      // Brand Logo on top left
-                      Image.asset(
-                        AppAssets.logo,
-                        width: 118 * scale,
-                        fit: BoxFit.contain,
-                      ),
-
-                      SizedBox(height: 38 * scale),
-
-                      // Heading: Welcome to Rivjuuu
-                      Text(
-                        context.l10n.welcomeTitle,
-                        style: GoogleFonts.poppins(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                          letterSpacing: -0.2,
-                          height: 1.35,
+                  // 2. Language selector button (hovering over top right)
+                  Positioned(
+                    right: 18 * scale,
+                    top: 10,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.of(context).pushNamed(AppRoutes.language);
+                        },
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.94),
+                            shape: BoxShape.circle,
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color.fromRGBO(0, 0, 0, 0.12),
+                                blurRadius: 8,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const Center(
+                            child: Icon(
+                              Icons.language,
+                              size: 20,
+                              color: AppColors.navy,
+                            ),
+                          ),
                         ),
                       ),
+                    ),
+                  ),
 
-                      const SizedBox(height: 6),
+                  // 3. Main scrollable content
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: 180 * scale),
+                          child: Padding(
+                            padding: EdgeInsets.only(right: 112 * scale),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(height: 14 * scale),
 
-                      // Subtitle
-                      Text(
-                        context.l10n.welcomeSubtitle,
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w400,
-                          color: AppColors.text,
-                          height: 1.5,
+                                // Brand Logo on top left
+                                Image.asset(
+                                  AppAssets.logo,
+                                  width: 118 * scale,
+                                  fit: BoxFit.contain,
+                                ),
+
+                                SizedBox(height: 30 * scale),
+
+                                // Heading: Welcome to Rivjuuu
+                                Text(
+                                  context.l10n.welcomeTitle,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.navy,
+                                    letterSpacing: -0.2,
+                                    height: 1.35,
+                                  ),
+                                ),
+
+                                const SizedBox(height: 6),
+
+                                // Subtitle
+                                Text(
+                                  context.l10n.welcomeSubtitle,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w400,
+                                    color: AppColors.text,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
 
-                      SizedBox(height: 26 * scale),
+                        SizedBox(height: 22 * scale),
 
                       // Field 1: Email address
                       Text(
@@ -632,11 +644,12 @@ class _LoginViewState extends State<LoginView> {
                     ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 }

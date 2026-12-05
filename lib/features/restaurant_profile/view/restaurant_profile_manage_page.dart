@@ -43,6 +43,7 @@ class _RestaurantProfileManagePageState
   bool _isFetchingLocation = false;
   bool _isUpdatingCover = false;
   bool _isUpdatingProfileImage = false;
+  bool _isUploadingGallery = false;
   List<RestaurantCategoryModel> _categories = [];
 
   // State for editable profile information
@@ -64,12 +65,7 @@ class _RestaurantProfileManagePageState
   String _completenessMessage = '';
   final String _coverAsset = 'assets/interior.jpg';
 
-  final List<String> _galleryImages = [
-    'assets/interior.jpg',
-    'assets/pasta.jpg',
-    'assets/tiramisu.jpg',
-    'assets/terrace.jpg',
-  ];
+  final List<RestaurantProfileImageItem> _galleryImages = [];
 
   @override
   void initState() {
@@ -131,6 +127,7 @@ class _RestaurantProfileManagePageState
         }
       }
       await categoriesFuture;
+      await _precacheProfileImages();
       if (mounted &&
           (_latitude == null ||
               _longitude == null ||
@@ -141,6 +138,50 @@ class _RestaurantProfileManagePageState
       if (mounted) {
         setState(() => _isLoading = false);
       }
+    }
+  }
+
+  String _resolveImageUrl(String raw) {
+    final url = raw.trim();
+    if (url.isEmpty) return '';
+    if (url.startsWith('/uploads/')) {
+      return '${ApiEndpoints.baseUrl}$url';
+    }
+    if (url.startsWith('uploads/')) {
+      return '${ApiEndpoints.baseUrl}/$url';
+    }
+    return url;
+  }
+
+  Future<void> _precacheProfileImages() async {
+    if (!mounted) return;
+    final futures = <Future<void>>[];
+
+    final coverUrl = _resolveImageUrl(_coverImageUrl);
+    if (coverUrl.startsWith('http://') || coverUrl.startsWith('https://')) {
+      futures.add(
+        precacheImage(
+          ResizeImage.resizeIfNeeded(900, null, NetworkImage(coverUrl)),
+          context,
+        ).catchError((_) {}),
+      );
+    }
+
+    final profileUrl = _resolveImageUrl(_profileImageUrl);
+    if (profileUrl.startsWith('http://') || profileUrl.startsWith('https://')) {
+      futures.add(
+        precacheImage(
+          ResizeImage.resizeIfNeeded(256, null, NetworkImage(profileUrl)),
+          context,
+        ).catchError((_) {}),
+      );
+    }
+
+    if (futures.isEmpty) return;
+    try {
+      await Future.wait(futures).timeout(const Duration(seconds: 6));
+    } catch (_) {
+      // Proceed to render screen if image precache times out or fails
     }
   }
 
@@ -242,6 +283,18 @@ class _RestaurantProfileManagePageState
         _profileImageUrl = data.profileImageUrl;
       } else if (data.profileImage.isNotEmpty) {
         _profileImageUrl = data.profileImage;
+      }
+      final apiImages = data.galleryImages.isNotEmpty
+          ? data.galleryImages
+              .where((e) => e.imageUrl.trim().isNotEmpty)
+              .toList()
+          : data.images
+              .where((e) => e.imageUrl.trim().isNotEmpty)
+              .toList();
+      if (apiImages.isNotEmpty) {
+        _galleryImages
+          ..clear()
+          ..addAll(apiImages);
       }
       if (data.completeness != null) {
         _completeness = data.completeness!.percentage;
@@ -874,63 +927,72 @@ class _RestaurantProfileManagePageState
           ),
           const SizedBox(height: 12),
 
-          // Horizontal Gallery
-          SizedBox(
-            height: 76,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              itemCount: _galleryImages.length + 1,
-              separatorBuilder: (context, index) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                if (index < _galleryImages.length) {
-                  return Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      color: AppColors.cardBg,
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Image.asset(
-                      _galleryImages[index],
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => const Center(
-                        child: Icon(LucideIcons.image, color: AppColors.muted),
+          // Horizontal Gallery (clipped strictly inside the card)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              height: 76,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.hardEdge,
+                itemCount: _galleryImages.length + 1,
+                separatorBuilder: (context, index) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  if (index < _galleryImages.length) {
+                    return Container(
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        color: AppColors.cardBg,
                       ),
-                    ),
-                  );
-                }
+                      clipBehavior: Clip.antiAlias,
+                      child: _buildGalleryImageWidget(
+                        _galleryImages[index].imageUrl,
+                        size: 76,
+                      ),
+                    );
+                  }
 
-                // Add photo button (.gallery button)
-                return GestureDetector(
-                  onTap: _addPhoto,
-                  child: Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      color: AppColors.cream,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: CustomPaint(
-                      painter: _DashedBorderPainter(
-                        color: const Color(0xFFD8CFBF),
-                        strokeWidth: 1.5,
-                        dashLength: 5,
-                        dashGap: 4,
-                        borderRadius: 12,
+                  // Add photo button (.gallery button)
+                  return GestureDetector(
+                    onTap: _isUploadingGallery ? null : _addPhoto,
+                    child: Container(
+                      width: 76,
+                      height: 76,
+                      decoration: BoxDecoration(
+                        color: AppColors.cream,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Center(
-                        child: Icon(
-                          LucideIcons.plus,
-                          size: 24,
-                          color: AppColors.coral,
+                      child: CustomPaint(
+                        painter: _DashedBorderPainter(
+                          color: const Color(0xFFD8CFBF),
+                          strokeWidth: 1.5,
+                          dashLength: 5,
+                          dashGap: 4,
+                          borderRadius: 12,
+                        ),
+                        child: Center(
+                          child: _isUploadingGallery
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: AppColors.coral,
+                                  ),
+                                )
+                              : const Icon(
+                                  LucideIcons.plus,
+                                  size: 24,
+                                  color: AppColors.coral,
+                                ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -1303,6 +1365,7 @@ class _RestaurantProfileManagePageState
     String? address,
     String? coverImage,
     String? profileImage,
+    List<String>? images,
   }) async {
     final request = UpdateRestaurantProfileRequest(
       restaurantName: restaurantName ?? _restaurantName,
@@ -1317,7 +1380,7 @@ class _RestaurantProfileManagePageState
       phone: _phone,
       coverImage: coverImage ?? _coverImageUrl,
       profileImage: profileImage ?? _profileImageUrl,
-      images: const [],
+      images: images ?? const [],
     );
 
     try {
@@ -1418,23 +1481,29 @@ class _RestaurantProfileManagePageState
           ),
         );
 
-    String url = _coverImageUrl.trim();
+    final url = _resolveImageUrl(_coverImageUrl);
     if (url.isEmpty) return fallback();
-    if (url.startsWith('/uploads/')) {
-      url = '${ApiEndpoints.baseUrl}$url';
-    } else if (url.startsWith('uploads/')) {
-      url = '${ApiEndpoints.baseUrl}/$url';
-    }
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return Image.network(
         url,
         fit: BoxFit.cover,
+        cacheWidth: 900,
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return const Center(
+            child: CircularProgressIndicator(
+              strokeWidth: 2.5,
+              color: Colors.white70,
+            ),
+          );
+        },
         errorBuilder: (_, _, _) => fallback(),
       );
     }
     return Image.file(
       File(url),
       fit: BoxFit.cover,
+      cacheWidth: 900,
       errorBuilder: (_, _, _) => fallback(),
     );
   }
@@ -1451,19 +1520,28 @@ class _RestaurantProfileManagePageState
           ),
         );
 
-    String url = _profileImageUrl.trim();
+    final url = _resolveImageUrl(_profileImageUrl);
     if (url.isEmpty) return fallback();
-    if (url.startsWith('/uploads/')) {
-      url = '${ApiEndpoints.baseUrl}$url';
-    } else if (url.startsWith('uploads/')) {
-      url = '${ApiEndpoints.baseUrl}/$url';
-    }
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return Image.network(
         url,
         fit: BoxFit.cover,
         width: 64,
         height: 64,
+        cacheWidth: 256,
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return const Center(
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white70,
+              ),
+            ),
+          );
+        },
         errorBuilder: (_, _, _) => fallback(),
       );
     }
@@ -1472,6 +1550,7 @@ class _RestaurantProfileManagePageState
       fit: BoxFit.cover,
       width: 64,
       height: 64,
+      cacheWidth: 256,
       errorBuilder: (_, _, _) => fallback(),
     );
   }
@@ -1530,159 +1609,329 @@ class _RestaurantProfileManagePageState
     }
   }
 
+  Widget _buildGalleryImageWidget(String pathOrUrl, {double size = 76}) {
+    Widget fallback() => Container(
+          width: size,
+          height: size,
+          color: AppColors.cardBg,
+          child: const Center(
+            child: Icon(LucideIcons.image, color: AppColors.muted),
+          ),
+        );
+
+    String url = pathOrUrl.trim();
+    if (url.isEmpty) return fallback();
+    if (url.startsWith('/uploads/')) {
+      url = '${ApiEndpoints.baseUrl}$url';
+    } else if (url.startsWith('uploads/')) {
+      url = '${ApiEndpoints.baseUrl}/$url';
+    }
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return Container(
+            width: size,
+            height: size,
+            color: AppColors.cardBg,
+            child: const Center(
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.coral,
+                ),
+              ),
+            ),
+          );
+        },
+        errorBuilder: (_, _, _) => fallback(),
+      );
+    }
+    return Image.file(
+      File(url),
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => fallback(),
+    );
+  }
+
   /// Manage gallery images sheet
   void _showManageImagesSheet() {
     HapticFeedback.lightImpact();
+    bool isSheetUpdating = false;
+
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 30),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: AppColors.line,
-                      borderRadius: BorderRadius.circular(2),
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 30),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.line,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                Text(
-                  'Manage gallery images',
-                  style: _poppins(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navy,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${_galleryImages.length} images uploaded',
-                  style: _poppins(
-                    fontSize: 13,
-                    color: AppColors.text,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 90,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _galleryImages.length,
-                    separatorBuilder: (context, index) => const SizedBox(width: 10),
-                    itemBuilder: (context, idx) {
-                      return Stack(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.asset(
-                              _galleryImages[idx],
-                              width: 80,
-                              height: 80,
-                              fit: BoxFit.cover,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Manage gallery images',
+                          style: _poppins(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                        if (isSheetUpdating)
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: AppColors.coral,
                             ),
                           ),
-                          Positioned(
-                            top: 4,
-                            right: 4,
-                            child: GestureDetector(
-                              onTap: () {
-                                if (_galleryImages.length > 1) {
-                                  setState(() {
-                                    _galleryImages.removeAt(idx);
-                                    _completeness = (_completeness - 5).clamp(50, 100);
-                                  });
-                                  Navigator.pop(ctx);
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.all(2),
-                                decoration: const BoxDecoration(
-                                  color: Colors.black54,
-                                  shape: BoxShape.circle,
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${_galleryImages.length} images uploaded',
+                      style: _poppins(
+                        fontSize: 13,
+                        color: AppColors.text,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      height: 90,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          clipBehavior: Clip.hardEdge,
+                          itemCount: _galleryImages.length + 1,
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(width: 10),
+                          itemBuilder: (context, idx) {
+                            if (idx < _galleryImages.length) {
+                              final item = _galleryImages[idx];
+                              return SizedBox(
+                                width: 80,
+                                height: 80,
+                                child: Stack(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: _buildGalleryImageWidget(
+                                        item.imageUrl,
+                                        size: 80,
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 4,
+                                      right: 4,
+                                      child: GestureDetector(
+                                        onTap: isSheetUpdating
+                                            ? null
+                                            : () async {
+                                                setSheetState(
+                                                  () => isSheetUpdating = true,
+                                                );
+                                                final removed =
+                                                    await _deleteGalleryImage(
+                                                  idx,
+                                                );
+                                                if (ctx.mounted) {
+                                                  setSheetState(
+                                                    () =>
+                                                        isSheetUpdating = false,
+                                                  );
+                                                  if (removed) {
+                                                    setSheetState(() {});
+                                                  }
+                                                }
+                                              },
+                                        child: Container(
+                                          padding: const EdgeInsets.all(3),
+                                          decoration: const BoxDecoration(
+                                            color: Colors.black54,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            LucideIcons.x,
+                                            size: 14,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                child: const Icon(
-                                  LucideIcons.x,
-                                  size: 14,
-                                  color: Colors.white,
+                              );
+                            }
+
+                            // Add photo button inside Manage sheet (always visible, including when 0 images)
+                            return GestureDetector(
+                              onTap: isSheetUpdating
+                                  ? null
+                                  : () async {
+                                      setSheetState(
+                                        () => isSheetUpdating = true,
+                                      );
+                                      await _addPhoto();
+                                      if (ctx.mounted) {
+                                        setSheetState(
+                                          () => isSheetUpdating = false,
+                                        );
+                                      }
+                                    },
+                              child: Container(
+                                width: 80,
+                                height: 80,
+                                decoration: BoxDecoration(
+                                  color: AppColors.cream,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: CustomPaint(
+                                  painter: _DashedBorderPainter(
+                                    color: const Color(0xFFD8CFBF),
+                                    strokeWidth: 1.5,
+                                    dashLength: 5,
+                                    dashGap: 4,
+                                    borderRadius: 12,
+                                  ),
+                                  child: const Center(
+                                    child: Icon(
+                                      LucideIcons.plus,
+                                      size: 24,
+                                      color: AppColors.coral,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
   }
 
-  void _addPhoto() {
-    HapticFeedback.lightImpact();
-    // Simulate adding another image from available assets
-    final extraAssets = [
-      'assets/dining.jpg',
-      'assets/pizza.jpg',
-      'assets/healthy.jpg',
-      'assets/salad.jpg',
-    ];
+  Future<bool> _deleteGalleryImage(int index) async {
+    if (index < 0 || index >= _galleryImages.length) return false;
+    final target = _galleryImages[index];
 
-    final remaining = extraAssets
-        .where((asset) => !_galleryImages.contains(asset))
-        .toList();
+    if (target.id.trim().isEmpty) {
+      setState(() => _galleryImages.removeAt(index));
+      return true;
+    }
 
-    if (remaining.isNotEmpty) {
+    try {
+      final storage = await TokenStorageService.getInstance();
+      final token = await storage.getAccessToken();
+      if (token == null || token.trim().isEmpty) {
+        if (mounted) {
+          setState(() => _galleryImages.removeAt(index));
+        }
+        return true;
+      }
+
+      final response = await _repository.deleteGalleryImage(
+        imageId: target.id.trim(),
+        authToken: token,
+      );
+      if (!mounted) return false;
+
       setState(() {
-        _galleryImages.add(remaining.first);
-        _completeness = (_completeness + 5).clamp(0, 100);
+        _galleryImages.removeWhere((e) => e.id == target.id);
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Photo added! Completeness: $_completeness%',
-            style: _poppins(color: Colors.white),
-          ),
-          backgroundColor: AppColors.navy,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      showTopSnackBar(
+        context,
+        message: response.message.isNotEmpty
+            ? response.message
+            : 'Image deleted successfully',
+        isSuccess: true,
       );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'All available sample photos already added!',
-            style: _poppins(color: Colors.white),
-          ),
-          backgroundColor: AppColors.navy,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      return true;
+    } catch (e) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: e.toString(),
+          isSuccess: false,
+        );
+      }
+      return false;
+    }
+  }
+
+  Future<void> _addPhoto() async {
+    HapticFeedback.lightImpact();
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.image,
       );
+      final paths = files
+          .map((f) => f.path)
+          .whereType<String>()
+          .where((p) => p.trim().isNotEmpty)
+          .toList();
+      if (paths.isEmpty || !mounted) return;
+
+      final existingUrls =
+          _galleryImages.map((e) => e.imageUrl).toList();
+      final newItems = paths
+          .map((p) => RestaurantProfileImageItem(imageUrl: p))
+          .toList();
+      setState(() {
+        _galleryImages.addAll(newItems);
+        _isUploadingGallery = true;
+      });
+      await _submitRestaurantUpdate(images: [...existingUrls, ...paths]);
+    } catch (_) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: 'Failed to pick gallery image',
+          isSuccess: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUploadingGallery = false);
+      }
     }
   }
 
