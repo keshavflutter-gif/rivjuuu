@@ -65,7 +65,7 @@ void main() {
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Explore'), findsOneWidget);
     expect(find.text('Rewards'), findsOneWidget);
-    expect(find.text('Activity'), findsOneWidget);
+    expect(find.text('Favorites'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
 
     // 6. Tap filter chip

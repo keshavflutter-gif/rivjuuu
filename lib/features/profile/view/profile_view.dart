@@ -14,7 +14,9 @@ import 'package:rivjuuu/features/profile/widgets/profile_header_widget.dart';
 import 'package:rivjuuu/features/profile/widgets/profile_menu_group_widget.dart';
 
 class ProfileView extends StatefulWidget {
-  const ProfileView({super.key});
+  final bool showBottomNav;
+
+  const ProfileView({super.key, this.showBottomNav = true});
 
   @override
   State<ProfileView> createState() => _ProfileViewState();
@@ -266,7 +268,8 @@ class _ProfileViewState extends State<ProfileView> {
           ],
         ),
       ),
-      bottomNavigationBar: HomeBottomNavWidget(
+      bottomNavigationBar: widget.showBottomNav
+          ? HomeBottomNavWidget(
         currentIndex: 4, // Profile tab is active
         onNavTap: (index) {
           if (index == 0) {
@@ -280,7 +283,8 @@ class _ProfileViewState extends State<ProfileView> {
             Navigator.of(context).pushReplacementNamed(AppRoutes.myRewards);
           }
         },
-      ),
+      )
+          : null,
     );
   }
 }

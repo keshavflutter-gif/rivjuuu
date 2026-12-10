@@ -170,6 +170,13 @@ class ApiClient {
       return 'Update Menu Photo & PDF';
     }
 
+    if (path == ApiEndpoints.staticPages) {
+      return 'Static Page List';
+    }
+    if (RegExp(r'^/staticpage/[^/]+$').hasMatch(path)) {
+      return 'Static Page Detail';
+    }
+
     return '$method $path';
   }
 

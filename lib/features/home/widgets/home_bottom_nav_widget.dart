@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/extensions/localization_extension.dart';
-import '../../../core/routes/app_router.dart';
 import '../../../core/widgets/feather_award_icon.dart';
 
 class HomeBottomNavWidget extends StatelessWidget {
@@ -63,8 +62,10 @@ class HomeBottomNavWidget extends StatelessWidget {
                 child: _buildNavItem(
                   context,
                   3,
-                  icon: Icons.show_chart_rounded,
-                  label: l10n.navActivity,
+                  icon: currentIndex == 3
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  label: 'Favorites',
                 ),
               ),
               Expanded(
@@ -94,51 +95,9 @@ class HomeBottomNavWidget extends StatelessWidget {
         isSelected ? AppColors.coral : const Color(0xFF71717A);
 
     return InkWell(
-      onTap: () {
-        if (index == currentIndex) {
-          onNavTap(index);
-          return;
-        }
-
-        if (index == 0) {
-          Navigator.of(context).pushNamedAndRemoveUntil(
-            AppRoutes.home,
-            (route) => false,
-          );
-          return;
-        }
-
-        if (index == 1) {
-          Navigator.of(context).pushNamed(AppRoutes.categories);
-          return;
-        }
-
-        if (index == 2) {
-          Navigator.of(context).pushNamed(AppRoutes.myRewards);
-          return;
-        }
-
-        if (index == 3) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Activity coming soon'),
-              duration: Duration(seconds: 1),
-              backgroundColor: AppColors.navy,
-            ),
-          );
-          onNavTap(index);
-          return;
-        }
-
-        if (index == 4) {
-          Navigator.of(context).pushNamed(AppRoutes.profile);
-          return;
-        }
-
-        onNavTap(index);
-      },
+      onTap: () => onNavTap(index),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -151,12 +110,17 @@ class HomeBottomNavWidget extends StatelessWidget {
                 color: itemColor,
               ),
             const SizedBox(height: 3),
-            Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: itemColor,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  color: itemColor,
+                ),
               ),
             ),
           ],

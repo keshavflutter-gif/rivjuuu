@@ -6,6 +6,10 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/extensions/localization_extension.dart';
 import '../../../core/routes/app_router.dart';
+import '../../categories/view/categories_page.dart';
+import '../../profile/view/favorite_restaurants_page.dart';
+import '../../profile/view/profile_page.dart';
+import '../../rewards/view/my_rewards_page.dart';
 import '../bloc/home_bloc.dart';
 import '../bloc/home_event.dart';
 import '../bloc/home_state.dart';
@@ -27,6 +31,7 @@ class HomeView extends StatefulWidget {
 
 class _HomeViewState extends State<HomeView> {
   final ScrollController _scrollController = ScrollController();
+  final Set<int> _visitedTabs = {0};
   DateTime? _lastBackPressTime;
 
   @override
@@ -36,6 +41,11 @@ class _HomeViewState extends State<HomeView> {
   }
 
   void _handleBackPress() {
+    final currentTab = context.read<HomeBloc>().state.currentNavIndex;
+    if (currentTab != 0) {
+      context.read<HomeBloc>().add(const HomeNavChanged(0));
+      return;
+    }
     final now = DateTime.now();
     if (_lastBackPressTime == null ||
         now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
@@ -89,19 +99,66 @@ class _HomeViewState extends State<HomeView> {
         ),
         child: Scaffold(
           backgroundColor: AppColors.cream,
-          body: SafeArea(
-            bottom: false,
-            child: BlocBuilder<HomeBloc, HomeState>(
-              builder: (context, state) {
-                if (state.isLoading) {
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.coral,
-                    ),
-                  );
-                }
+          body: BlocBuilder<HomeBloc, HomeState>(
+            buildWhen: (prev, curr) =>
+                prev.currentNavIndex != curr.currentNavIndex,
+            builder: (context, navState) {
+              return IndexedStack(
+                index: navState.currentNavIndex,
+                children: [
+                  SafeArea(
+                    bottom: false,
+                    child: _buildHomeTabBody(),
+                  ),
+                  _visitedTabs.contains(1)
+                      ? const CategoriesPage(showBottomNav: false)
+                      : const SizedBox.shrink(),
+                  _visitedTabs.contains(2)
+                      ? const MyRewardsPage(showBottomNav: false)
+                      : const SizedBox.shrink(),
+                  _visitedTabs.contains(3)
+                      ? const FavoriteRestaurantsPage()
+                      : const SizedBox.shrink(),
+                  _visitedTabs.contains(4)
+                      ? const ProfilePage(showBottomNav: false)
+                      : const SizedBox.shrink(),
+                ],
+              );
+            },
+          ),
+          bottomNavigationBar: BlocBuilder<HomeBloc, HomeState>(
+            buildWhen: (prev, curr) =>
+                prev.currentNavIndex != curr.currentNavIndex,
+            builder: (context, state) {
+              return HomeBottomNavWidget(
+                currentIndex: state.currentNavIndex,
+                onNavTap: (index) {
+                  if (index == 0 && state.currentNavIndex == 0) {
+                    _scrollToTop();
+                  }
+                  setState(() => _visitedTabs.add(index));
+                  context.read<HomeBloc>().add(HomeNavChanged(index));
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 
-                return RefreshIndicator(
+  Widget _buildHomeTabBody() {
+    return BlocBuilder<HomeBloc, HomeState>(
+      builder: (context, state) {
+        if (state.isLoading) {
+          return const Center(
+            child: CircularProgressIndicator(
+              color: AppColors.coral,
+            ),
+          );
+        }
+
+        return RefreshIndicator(
                   color: AppColors.coral,
                   backgroundColor: Colors.white,
                   onRefresh: () async {
@@ -350,36 +407,9 @@ class _HomeViewState extends State<HomeView> {
                 ),
               ),
             );
-          },
-          ),
-        ),
-        bottomNavigationBar: BlocBuilder<HomeBloc, HomeState>(
-          buildWhen: (prev, curr) =>
-              prev.currentNavIndex != curr.currentNavIndex,
-          builder: (context, state) {
-            return HomeBottomNavWidget(
-              currentIndex: state.currentNavIndex,
-              onNavTap: (index) {
-                if (index == 0) {
-                  _scrollToTop();
-                  context.read<HomeBloc>().add(const HomeNavChanged(0));
-                } else if (index == 1) {
-                  Navigator.of(context).pushNamed(AppRoutes.categories);
-                } else if (index == 2) {
-                  Navigator.of(context).pushNamed(AppRoutes.myRewards);
-                } else if (index == 4) {
-                  Navigator.of(context).pushNamed(AppRoutes.profile);
-                } else {
-                  context.read<HomeBloc>().add(HomeNavChanged(index));
-                }
-              },
-            );
-          },
-        ),
-      ),
-    ),
-  );
-}
+      },
+    );
+  }
 
   Widget _buildCategoryShimmer() {
     return SizedBox(

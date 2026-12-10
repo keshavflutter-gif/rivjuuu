@@ -74,16 +74,14 @@ class _EditProfileViewState extends State<EditProfileView> {
       ),
     );
 
-    // Show top snackbar immediately so UI/tests respond instantly
-    showTopSnackBar(
-      context,
-      message: 'Profile updated',
-      isSuccess: true,
-    );
-
     try {
-      await completer.future;
+      final msg = await completer.future;
       if (mounted) {
+        showTopSnackBar(
+          context,
+          message: msg.isNotEmpty ? msg : 'Profile updated',
+          isSuccess: true,
+        );
         Navigator.of(context).pop();
       }
     } catch (e) {

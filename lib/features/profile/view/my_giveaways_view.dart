@@ -679,8 +679,9 @@ class _MyGiveawaysViewState extends State<MyGiveawaysView> {
                 }),
               ),
               Expanded(
-                child: _buildNavItem(context, 3, LucideIcons.activity, 'Activity', () {
-                  HapticFeedback.selectionClick();
+                child: _buildNavItem(context, 3, LucideIcons.heart, 'Favorites', () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(context).pushNamed(AppRoutes.favoriteRestaurants);
                 }),
               ),
               Expanded(

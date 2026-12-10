@@ -8,11 +8,13 @@ import 'profile_view.dart';
 class ProfilePage extends StatelessWidget {
   final ProfileBloc? profileBloc;
   final CustomerProfileRepository? customerProfileRepository;
+  final bool showBottomNav;
 
   const ProfilePage({
     super.key,
     this.profileBloc,
     this.customerProfileRepository,
+    this.showBottomNav = true,
   });
 
   @override
@@ -20,14 +22,14 @@ class ProfilePage extends StatelessWidget {
     if (profileBloc != null) {
       return BlocProvider.value(
         value: profileBloc!,
-        child: const ProfileView(),
+        child: ProfileView(showBottomNav: showBottomNav),
       );
     }
     return BlocProvider(
       create: (_) => ProfileBloc(
         customerProfileRepository: customerProfileRepository,
       )..add(const ProfileLoaded()),
-      child: const ProfileView(),
+      child: ProfileView(showBottomNav: showBottomNav),
     );
   }
 }

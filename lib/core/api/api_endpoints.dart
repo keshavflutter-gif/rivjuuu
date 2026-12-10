@@ -34,6 +34,9 @@ class ApiEndpoints {
   /// Menu Assets (Photos & PDF) Endpoint
   static const String menuAssets = '/menu/assets';
 
+  /// Static Pages Endpoint
+  static const String staticPages = '/staticpage';
+
   /// Login Endpoint
   static const String login = '/auth/login';
 
@@ -51,6 +54,7 @@ class ApiEndpoints {
   static String get fullMenuSectionsUrl => '$baseUrl$menuSections';
   static String get fullMenuItemsUrl => '$baseUrl$menuItems';
   static String get fullMenuAssetsUrl => '$baseUrl$menuAssets';
+  static String get fullStaticPagesUrl => '$baseUrl$staticPages';
   static String get fullLoginUrl => '$baseUrl$login';
   static String get fullLogoutUrl => '$baseUrl$logout';
 

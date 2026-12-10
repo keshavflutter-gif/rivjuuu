@@ -608,6 +608,47 @@ class _LoginViewState extends State<LoginView> {
                         ],
                       ),
 
+                      SizedBox(height: 16 * scale),
+
+                      // Login with Google button
+                      SizedBox(
+                        width: double.infinity,
+                        height: 50,
+                        child: OutlinedButton(
+                          onPressed: () {},
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppColors.navy,
+                            elevation: 0,
+                            side: const BorderSide(color: Color(0xFFE5DFD3)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CustomPaint(
+                                  painter: _GoogleLogoPainter(),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                'Login with Google',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.navy,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
                       SizedBox(height: 20 * scale),
 
                       // Sign up text
@@ -652,4 +693,47 @@ class _LoginViewState extends State<LoginView> {
     ),
   );
 }
+}
+
+class _GoogleLogoPainter extends CustomPainter {
+  const _GoogleLogoPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width * 0.44;
+    final strokeWidth = size.width * 0.18;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.butt;
+
+    // Blue arc (right + bar)
+    paint.color = const Color(0xFF4285F4);
+    canvas.drawArc(rect, -0.35, 1.35, false, paint);
+    canvas.drawLine(
+      Offset(center.dx, center.dy),
+      Offset(center.dx + radius + strokeWidth * 0.42, center.dy),
+      Paint()
+        ..color = const Color(0xFF4285F4)
+        ..strokeWidth = strokeWidth,
+    );
+
+    // Green arc (bottom)
+    paint.color = const Color(0xFF34A853);
+    canvas.drawArc(rect, 0.98, 1.4, false, paint);
+
+    // Yellow arc (left)
+    paint.color = const Color(0xFFFBBC05);
+    canvas.drawArc(rect, 2.38, 1.22, false, paint);
+
+    // Red arc (top)
+    paint.color = const Color(0xFFEA4335);
+    canvas.drawArc(rect, 3.6, 1.75, false, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:rivjuuu/core/api/api_endpoints.dart';
 import 'package:rivjuuu/core/constants/app_colors.dart';
 import 'package:rivjuuu/core/extensions/localization_extension.dart';
 import 'package:rivjuuu/features/profile/models/user_profile_model.dart';
@@ -122,9 +123,14 @@ class ProfileHeaderWidget extends StatelessWidget {
           ),
         );
 
-    final avatarUrl = profile.avatarUrl?.trim();
-    if (avatarUrl == null || avatarUrl.isEmpty) {
+    var avatarUrl = profile.avatarUrl?.trim() ?? '';
+    if (avatarUrl.isEmpty) {
       return fallback();
+    }
+    if (avatarUrl.startsWith('/uploads/')) {
+      avatarUrl = '${ApiEndpoints.baseUrl}$avatarUrl';
+    } else if (avatarUrl.startsWith('uploads/')) {
+      avatarUrl = '${ApiEndpoints.baseUrl}/$avatarUrl';
     }
 
     if (avatarUrl.startsWith('http://') || avatarUrl.startsWith('https://')) {

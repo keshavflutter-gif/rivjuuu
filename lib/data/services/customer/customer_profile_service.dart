@@ -65,15 +65,37 @@ class CustomerProfileService {
           .replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '')
           .trim();
 
-      final body = <String, dynamic>{'fullName': fullName};
-      if (avatarUrl != null) {
-        body['avatarUrl'] = avatarUrl;
+      final trimmedAvatar = avatarUrl?.trim() ?? '';
+      final isRemoteUrl = trimmedAvatar.startsWith('http://') ||
+          trimmedAvatar.startsWith('https://');
+      final isLocalFile = trimmedAvatar.isNotEmpty && !isRemoteUrl;
+
+      final dynamic requestData;
+      String? contentType;
+
+      if (isLocalFile) {
+        final fileName = trimmedAvatar.split(RegExp(r'[/\\]')).last;
+        requestData = FormData.fromMap({
+          'fullName': fullName,
+          'avatarUrl': await MultipartFile.fromFile(
+            trimmedAvatar,
+            filename: fileName.isNotEmpty ? fileName : 'profile.jpg',
+          ),
+        });
+        contentType = 'multipart/form-data';
+      } else {
+        final body = <String, dynamic>{'fullName': fullName};
+        if (trimmedAvatar.isNotEmpty) {
+          body['avatarUrl'] = trimmedAvatar;
+        }
+        requestData = body;
       }
 
       final response = await _apiClient.dio.post(
         ApiEndpoints.customerProfile,
-        data: body,
+        data: requestData,
         options: Options(
+          contentType: contentType,
           headers: {
             if (cleanToken.isNotEmpty) ...{
               'Authorization': 'Bearer $cleanToken',

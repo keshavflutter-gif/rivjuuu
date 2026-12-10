@@ -571,11 +571,9 @@ class _RestaurantListViewState extends State<RestaurantListView> {
                 }, currentIndex),
               ),
               Expanded(
-                child: _buildNavItem(context, 3, LucideIcons.activity, 'Activity', () {
-                  HapticFeedback.selectionClick();
-                  context
-                      .read<RestaurantListBloc>()
-                      .add(const RestaurantListNavChanged(3));
+                child: _buildNavItem(context, 3, LucideIcons.heart, 'Favorites', () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(context).pushNamed(AppRoutes.favoriteRestaurants);
                 }, currentIndex),
               ),
               Expanded(

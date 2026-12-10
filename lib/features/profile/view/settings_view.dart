@@ -8,17 +8,24 @@ import 'package:rivjuuu/core/storage/token_storage_service.dart';
 import 'package:rivjuuu/core/utils/localized_messages.dart';
 import 'package:rivjuuu/core/widgets/app_top_snack_bar.dart';
 import 'package:rivjuuu/data/models/customer/customer_settings_model.dart';
+import 'package:rivjuuu/data/repositories/common/static_page_repository.dart';
 import 'package:rivjuuu/data/repositories/customer/customer_settings_repository.dart';
 import 'package:rivjuuu/features/auth/logout/bloc/logout_bloc.dart';
 import 'package:rivjuuu/features/auth/logout/bloc/logout_event.dart';
 import 'package:rivjuuu/features/auth/logout/bloc/logout_state.dart';
 import 'package:rivjuuu/features/language/bloc/language_bloc.dart';
 import 'package:rivjuuu/features/language/bloc/language_event.dart';
+import 'package:rivjuuu/features/profile/view/static_page_view.dart';
 
 class SettingsView extends StatefulWidget {
   final CustomerSettingsRepository? customerSettingsRepository;
+  final StaticPageRepository? staticPageRepository;
 
-  const SettingsView({super.key, this.customerSettingsRepository});
+  const SettingsView({
+    super.key,
+    this.customerSettingsRepository,
+    this.staticPageRepository,
+  });
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -419,13 +426,14 @@ class _SettingsViewState extends State<SettingsView> {
                         icon: Icons.help_outline_rounded,
                         label: l10n.helpAndContactSupport,
                         onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                LocalizedMessages.get(context, 'Support email: support@rivjuuu.com'),
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => StaticPageView(
+                                pageType: 'HELP_SUPPORT',
+                                fallbackTitle: l10n.helpAndContactSupport,
+                                staticPageRepository:
+                                    widget.staticPageRepository,
                               ),
-                              duration: Duration(seconds: 2),
-                              backgroundColor: AppColors.navy,
                             ),
                           );
                         },
@@ -435,7 +443,16 @@ class _SettingsViewState extends State<SettingsView> {
                         icon: Icons.description_outlined,
                         label: l10n.privacyPolicy,
                         onTap: () {
-                          Navigator.of(context).pushNamed(AppRoutes.legal);
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => StaticPageView(
+                                pageType: 'PRIVACY_POLICY',
+                                fallbackTitle: l10n.privacyPolicy,
+                                staticPageRepository:
+                                    widget.staticPageRepository,
+                              ),
+                            ),
+                          );
                         },
                       ),
                       _buildDivider(),
@@ -443,7 +460,16 @@ class _SettingsViewState extends State<SettingsView> {
                         icon: Icons.description_outlined,
                         label: l10n.termsAndConditions,
                         onTap: () {
-                          Navigator.of(context).pushNamed(AppRoutes.legal);
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => StaticPageView(
+                                pageType: 'TERMS_CONDITIONS',
+                                fallbackTitle: l10n.termsAndConditions,
+                                staticPageRepository:
+                                    widget.staticPageRepository,
+                              ),
+                            ),
+                          );
                         },
                       ),
                     ]),
@@ -612,7 +638,10 @@ class _SettingsViewState extends State<SettingsView> {
               onChanged: onChanged,
               activeThumbColor: Colors.white,
               activeTrackColor: AppColors.coral,
+              inactiveThumbColor: Colors.white,
               inactiveTrackColor: const Color(0xFFE5E7EB),
+              trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+              trackOutlineWidth: WidgetStateProperty.all(0),
             ),
     );
   }

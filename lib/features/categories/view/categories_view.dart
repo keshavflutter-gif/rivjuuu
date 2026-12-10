@@ -9,7 +9,9 @@ import '../widgets/categories_top_bar_widget.dart';
 import '../widgets/category_tile_widget.dart';
 
 class CategoriesView extends StatefulWidget {
-  const CategoriesView({super.key});
+  final bool showBottomNav;
+
+  const CategoriesView({super.key, this.showBottomNav = true});
 
   @override
   State<CategoriesView> createState() => _CategoriesViewState();
@@ -81,7 +83,8 @@ class _CategoriesViewState extends State<CategoriesView> {
           ],
         ),
       ),
-      bottomNavigationBar: HomeBottomNavWidget(
+      bottomNavigationBar: widget.showBottomNav
+          ? HomeBottomNavWidget(
         currentIndex: 1, // Explore is selected
         onNavTap: (index) {
           if (index == 0) {
@@ -95,7 +98,8 @@ class _CategoriesViewState extends State<CategoriesView> {
             Navigator.of(context).pushReplacementNamed(AppRoutes.profile);
           }
         },
-      ),
+      )
+          : null,
     );
   }
 }

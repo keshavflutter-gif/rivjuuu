@@ -4,13 +4,15 @@ import '../bloc/categories_bloc.dart';
 import 'categories_view.dart';
 
 class CategoriesPage extends StatelessWidget {
-  const CategoriesPage({super.key});
+  final bool showBottomNav;
+
+  const CategoriesPage({super.key, this.showBottomNav = true});
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => CategoriesBloc(),
-      child: const CategoriesView(),
+      child: CategoriesView(showBottomNav: showBottomNav),
     );
   }
 }

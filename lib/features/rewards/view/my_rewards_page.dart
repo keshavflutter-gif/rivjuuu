@@ -5,13 +5,15 @@ import '../bloc/rewards_event.dart';
 import 'my_rewards_view.dart';
 
 class MyRewardsPage extends StatelessWidget {
-  const MyRewardsPage({super.key});
+  final bool showBottomNav;
+
+  const MyRewardsPage({super.key, this.showBottomNav = true});
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) => RewardsBloc()..add(const LoadRewardsEvent()),
-      child: const MyRewardsView(),
+      child: MyRewardsView(showBottomNav: showBottomNav),
     );
   }
 }

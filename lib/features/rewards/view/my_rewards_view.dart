@@ -12,7 +12,9 @@ import 'package:rivjuuu/features/rewards/view/loyalty_detail_view.dart';
 import 'package:rivjuuu/features/rewards/widgets/my_rewards_card_widget.dart';
 
 class MyRewardsView extends StatefulWidget {
-  const MyRewardsView({super.key});
+  final bool showBottomNav;
+
+  const MyRewardsView({super.key, this.showBottomNav = true});
 
   @override
   State<MyRewardsView> createState() => _MyRewardsViewState();
@@ -172,7 +174,8 @@ class _MyRewardsViewState extends State<MyRewardsView> {
         ),
 
         // Bottom Navigation Bar (Rewards tab is index 2)
-        bottomNavigationBar: HomeBottomNavWidget(
+        bottomNavigationBar: widget.showBottomNav
+            ? HomeBottomNavWidget(
           currentIndex: 2,
           onNavTap: (index) {
             if (index == 0) {
@@ -186,7 +189,8 @@ class _MyRewardsViewState extends State<MyRewardsView> {
               Navigator.of(context).pushNamed(AppRoutes.profile);
             }
           },
-        ),
+        )
+            : null,
       ),
     );
   }
