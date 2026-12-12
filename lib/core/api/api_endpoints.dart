@@ -37,6 +37,12 @@ class ApiEndpoints {
   /// Static Pages Endpoint
   static const String staticPages = '/staticpage';
 
+  /// Coupon List Endpoint
+  static const String couponList = '/coupon';
+
+  /// Coupon Create Endpoint
+  static const String couponCreate = '/coupon/create';
+
   /// Login Endpoint
   static const String login = '/auth/login';
 
@@ -55,6 +61,8 @@ class ApiEndpoints {
   static String get fullMenuItemsUrl => '$baseUrl$menuItems';
   static String get fullMenuAssetsUrl => '$baseUrl$menuAssets';
   static String get fullStaticPagesUrl => '$baseUrl$staticPages';
+  static String get fullCouponListUrl => '$baseUrl$couponList';
+  static String get fullCouponCreateUrl => '$baseUrl$couponCreate';
   static String get fullLoginUrl => '$baseUrl$login';
   static String get fullLogoutUrl => '$baseUrl$logout';
 

@@ -1,11 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/api/api_exception.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_router.dart';
+import '../../../core/storage/token_storage_service.dart';
+import '../../../core/widgets/app_top_snack_bar.dart';
+import '../../../data/models/restaurant/restaurant_coupon_api_model.dart';
+import '../../../data/repositories/restaurant/restaurant_coupon_repository.dart';
 import 'restaurant_coupon_detail_page.dart';
 
 class RestaurantCouponFormPage extends StatefulWidget {
-  const RestaurantCouponFormPage({super.key});
+  final RestaurantCouponRepository? couponRepository;
+  final RestaurantCouponModel? existingCoupon;
+
+  const RestaurantCouponFormPage({
+    super.key,
+    this.couponRepository,
+    this.existingCoupon,
+  });
 
   @override
   State<RestaurantCouponFormPage> createState() => _RestaurantCouponFormPageState();
@@ -23,8 +35,15 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
 
   int _usesPerCustomer = 1;
   int _pointsAfterRedemption = 40;
+  late DateTime _startDate;
+  late DateTime _endDate;
+  TimeOfDay? _startTime;
+  TimeOfDay? _endTime;
   bool _firstTimeOnly = false;
   bool _publishActive = true;
+  bool _isSubmitting = false;
+
+  late final RestaurantCouponRepository _couponRepository;
 
   final Set<int> _selectedDays = {0, 1, 2, 3, 4, 5, 6}; // Mon-Sun all on by default
 
@@ -131,18 +150,77 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
     ),
   ];
 
+  bool get _isEditMode => widget.existingCoupon != null;
+
+  TimeOfDay? _parseTime(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final parts = raw.trim().split(':');
+    if (parts.length < 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return null;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return TimeOfDay(hour: hour, minute: minute);
+  }
+
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: '20% off your whole bill');
-    _descController = TextEditingController(
-      text: 'Get 20% off the food on your bill when you dine in.',
-    );
-    _discountController = TextEditingController(text: '20');
-    _minPurchaseController = TextEditingController(text: '5,000');
-    _termsController = TextEditingController(
-      text: 'Dine-in only. Cannot be combined with other coupons. Drinks not included.',
-    );
+    final existing = widget.existingCoupon;
+    final now = DateTime.now();
+    _startDate = (existing?.validFrom != null
+            ? DateTime.tryParse(existing!.validFrom!)
+            : null) ??
+        DateTime(now.year, now.month, now.day);
+    _endDate = (existing?.validUntil != null
+            ? DateTime.tryParse(existing!.validUntil!)
+            : null) ??
+        _startDate.add(const Duration(days: 30));
+    _couponRepository =
+        widget.couponRepository ?? DefaultRestaurantCouponRepository();
+
+    if (existing != null) {
+      final typeUpper = existing.type.trim().toUpperCase();
+      final mappedIndex = typeUpper == 'MENU_COMBO'
+          ? _apiTypeCodes.indexOf('MENU_DEAL')
+          : _apiTypeCodes.indexOf(typeUpper);
+      if (mappedIndex >= 0) {
+        _selectedTypeIndex = mappedIndex;
+      }
+      _startTime = _parseTime(existing.startTime);
+      _endTime = _parseTime(existing.endTime);
+      _usesPerCustomer = existing.maxUsesPerCustomer;
+      _pointsAfterRedemption = existing.pointsAwarded;
+      _firstTimeOnly = existing.firstTimeOnly;
+      _publishActive = existing.status.trim().toUpperCase() == 'ACTIVE';
+      if (existing.availableDays.isNotEmpty) {
+        _selectedDays
+          ..clear()
+          ..addAll(
+            existing.availableDays
+                .map((d) => _apiDayCodes.indexOf(d.toUpperCase()))
+                .where((i) => i >= 0),
+          );
+      }
+      _titleController = TextEditingController(text: existing.title);
+      _descController = TextEditingController(text: existing.description);
+      _discountController = TextEditingController(
+        text: existing.discountPercent?.toString() ??
+            existing.fixedDiscountHuf?.toString() ??
+            '',
+      );
+      _minPurchaseController = TextEditingController(
+        text: existing.minimumPurchaseHuf?.toString() ?? '',
+      );
+      _termsController =
+          TextEditingController(text: existing.termsAndConditions);
+    } else {
+      _titleController = TextEditingController();
+      _descController = TextEditingController();
+      _discountController = TextEditingController();
+      _minPurchaseController = TextEditingController();
+      _termsController = TextEditingController();
+    }
   }
 
   @override
@@ -155,53 +233,251 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
     super.dispose();
   }
 
-  void _onPublish() {
-    final discountSuffix = _couponTypes[_selectedTypeIndex].discountSuffix;
+  static const List<String> _apiTypeCodes = [
+    'PERCENTAGE',
+    'FIXED_VALUE',
+    'GIFT_ITEM',
+    'BUY_ONE_GET_ONE',
+    'MENU_DEAL',
+    'FLASH_SALE',
+    'SEASONAL',
+    'FIRST_TIME',
+    'HAPPY_HOUR',
+    'SECRET_MENU',
+  ];
+
+  static const List<String> _apiDayCodes = [
+    'MON',
+    'TUE',
+    'WED',
+    'THU',
+    'FRI',
+    'SAT',
+    'SUN',
+  ];
+
+  int? _parseDigits(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) return null;
+    return int.tryParse(digits);
+  }
+
+  Future<void> _onPublish() async {
+    if (_isSubmitting) return;
+
+    final selectedType = _couponTypes[_selectedTypeIndex];
+    final discountSuffix = selectedType.discountSuffix;
     final discountValRaw = _discountController.text.trim();
     final discountDisplay = discountSuffix == '%'
         ? '$discountValRaw% OFF'
-        : (discountSuffix == 'HUF' ? '$discountValRaw HUF' : '$discountValRaw $discountSuffix');
+        : (discountSuffix == 'HUF'
+            ? '$discountValRaw HUF'
+            : '$discountValRaw $discountSuffix');
 
     final title = _titleController.text.trim().isNotEmpty
         ? _titleController.text.trim()
-        : '20% off your whole bill';
+        : selectedType.defaultTitle;
+    final description = _descController.text.trim().isNotEmpty
+        ? _descController.text.trim()
+        : selectedType.defaultDesc;
+    final terms = _termsController.text.trim();
+    final minPurchaseText = _minPurchaseController.text.trim();
 
     String shortTitle;
     if (title.trim() == '20% off your whole bill' ||
         title.toLowerCase() == '20% off your whole bill') {
       shortTitle = '20% off your bill';
     } else if (title.toLowerCase().contains('whole bill')) {
-      shortTitle = title.replaceAll(RegExp(r'whole\s+bill', caseSensitive: false), 'bill');
+      shortTitle =
+          title.replaceAll(RegExp(r'whole\s+bill', caseSensitive: false), 'bill');
     } else if (title.length > 25) {
       shortTitle = '${title.substring(0, 24)}...';
     } else {
       shortTitle = title;
     }
 
-    final rawTypeLabel = _couponTypes[_selectedTypeIndex].label;
-    final typeTag = rawTypeLabel == 'Percentage'
-        ? 'Percentage discount'
-        : rawTypeLabel;
+    final rawTypeLabel = selectedType.label;
+    final typeTag =
+        rawTypeLabel == 'Percentage' ? 'Percentage discount' : rawTypeLabel;
+
+    final storage = await TokenStorageService.getInstance();
+    final token = await storage.getAccessToken();
+
+    RestaurantCouponModel? createdCoupon;
+
+    if (token != null && token.trim().isNotEmpty) {
+      setState(() => _isSubmitting = true);
+      try {
+        final apiType = _apiTypeCodes[_selectedTypeIndex];
+        final numericDiscount = _parseDigits(discountValRaw);
+        final minPurchaseHuf = _parseDigits(minPurchaseText);
+        final sortedDays = (_selectedDays.toList()..sort())
+            .where((i) => i >= 0 && i < _apiDayCodes.length)
+            .map((i) => _apiDayCodes[i])
+            .toList();
+
+        final request = CreateCouponRequest(
+          type: apiType,
+          title: title,
+          description: description,
+          giftDescription: (apiType == 'GIFT_ITEM' ||
+                  apiType == 'BUY_ONE_GET_ONE' ||
+                  apiType == 'MENU_DEAL' ||
+                  apiType == 'SECRET_MENU')
+              ? title
+              : null,
+          discountPercent: discountSuffix == '%' ? numericDiscount : null,
+          fixedDiscountHuf: discountSuffix == 'HUF' ? numericDiscount : null,
+          validFrom: _formatApiDate(_startDate),
+          validUntil: _formatApiDate(_endDate),
+          availableDays:
+              sortedDays.isEmpty ? const ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] : sortedDays,
+          startTime: _startTime != null ? _formatTime(_startTime!) : null,
+          endTime: _endTime != null ? _formatTime(_endTime!) : null,
+          minimumPurchaseHuf: minPurchaseHuf,
+          maxUsesPerCustomer: _usesPerCustomer,
+          maxTotalUses: 100,
+          firstTimeOnly: _firstTimeOnly,
+          termsAndConditions: terms,
+          pointsAwarded: _pointsAfterRedemption,
+          publishAsActive: _publishActive,
+          locale: 'en',
+          translations: [
+            CouponTranslationInput(
+              locale: 'en',
+              title: title,
+              description: description,
+              termsAndConditions: terms,
+            ),
+          ],
+        );
+
+        final CreateCouponResponse response;
+        if (_isEditMode && widget.existingCoupon!.id.isNotEmpty) {
+          final updateRequest = UpdateCouponRequest(
+            title: title,
+            description: description,
+            discountPercent: discountSuffix == '%' ? numericDiscount : null,
+            fixedDiscountHuf: discountSuffix == 'HUF' ? numericDiscount : null,
+            giftDescription: (apiType == 'GIFT_ITEM' ||
+                    apiType == 'BUY_ONE_GET_ONE' ||
+                    apiType == 'MENU_DEAL' ||
+                    apiType == 'SECRET_MENU')
+                ? title
+                : null,
+            validFrom: _formatApiDate(_startDate),
+            validUntil: _formatApiDate(_endDate),
+            availableDays: sortedDays.isEmpty
+                ? const ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
+                : sortedDays,
+            startTime: _startTime != null ? _formatTime(_startTime!) : null,
+            endTime: _endTime != null ? _formatTime(_endTime!) : null,
+            minimumPurchaseHuf: minPurchaseHuf,
+            maxUsesPerCustomer: _usesPerCustomer,
+            maxTotalUses: widget.existingCoupon?.maxTotalUses ?? 100,
+            firstTimeOnly: _firstTimeOnly,
+            termsAndConditions: terms,
+            pointsAwarded: _pointsAfterRedemption,
+            status: _publishActive ? 'ACTIVE' : 'INACTIVE',
+            locale: 'en',
+          );
+          response = await _couponRepository.updateCoupon(
+            authToken: token,
+            couponId: widget.existingCoupon!.id,
+            request: updateRequest,
+          );
+        } else {
+          response = await _couponRepository.createCoupon(
+            authToken: token,
+            request: request,
+          );
+        }
+        createdCoupon = response.data;
+        if (!mounted) return;
+        showTopSnackBar(
+          context,
+          message: response.message.isNotEmpty
+              ? response.message
+              : (_isEditMode
+                  ? 'Coupon updated successfully'
+                  : 'Coupon created successfully'),
+        );
+      } on ApiException catch (e) {
+        if (mounted) {
+          showTopSnackBar(context, message: e.message, isSuccess: false);
+        }
+        return;
+      } catch (e) {
+        if (mounted) {
+          showTopSnackBar(
+            context,
+            message: _isEditMode
+                ? 'Failed to update coupon: $e'
+                : 'Failed to create coupon: $e',
+            isSuccess: false,
+          );
+        }
+        return;
+      } finally {
+        if (mounted) {
+          setState(() => _isSubmitting = false);
+        }
+      }
+    }
+
+    if (!mounted) return;
+
+    if (_isEditMode) {
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.restaurantCoupons,
+        (route) => false,
+      );
+      return;
+    }
+
+    final resolvedTitle =
+        (createdCoupon?.title.isNotEmpty ?? false) ? createdCoupon!.title : title;
+    final resolvedTypeTag = (createdCoupon?.typeLabel.isNotEmpty ?? false)
+        ? createdCoupon!.typeLabel
+        : typeTag;
+    final resolvedDiscount = (createdCoupon?.benefitLabel.isNotEmpty ?? false)
+        ? createdCoupon!.benefitLabel
+        : discountDisplay;
+    final resolvedActive = createdCoupon != null
+        ? createdCoupon.status.toUpperCase() == 'ACTIVE'
+        : _publishActive;
+    final resolvedMinSpend = createdCoupon?.minimumPurchaseHuf != null
+        ? 'Minimum spend ${createdCoupon!.minimumPurchaseHuf} HUF'
+        : 'Minimum spend ${minPurchaseText.isNotEmpty ? minPurchaseText : "5,000"} HUF';
+    final resolvedPoints = createdCoupon != null
+        ? '+${createdCoupon.pointsAwarded} loyalty points'
+        : '+$_pointsAfterRedemption loyalty points';
 
     final detailArgs = RestaurantCouponDetailArgs(
-      title: title,
+      coupon: createdCoupon ?? widget.existingCoupon,
+      title: resolvedTitle,
       shortTitle: shortTitle,
-      typeTag: typeTag,
-      discountVal: discountDisplay,
-      validity: _publishActive
-          ? 'Active · 1 Oct – 31 Oct 2026'
-          : 'Inactive · 1 Oct – 31 Oct 2026',
-      minSpend: 'Minimum spend ${_minPurchaseController.text.trim().isNotEmpty ? _minPurchaseController.text.trim() : "5,000"} HUF',
-      hours: 'Mon–Sun, 12:00–22:00',
-      frequency: 'Once per customer',
-      points: '+$_pointsAfterRedemption loyalty points',
-      viewsCount: '3,480',
-      viewsDelta: '+18%',
-      redemptionsCount: '142',
-      redemptionsDelta: '+9%',
-      redemptionRate: '4.1%',
-      repeatGuests: '38',
-      initialActive: _publishActive,
+      typeTag: resolvedTypeTag,
+      discountVal: resolvedDiscount,
+      validity: resolvedActive
+          ? 'Active · ${_formatDisplayDate(_startDate)} – ${_formatDisplayDate(_endDate)}'
+          : 'Inactive · ${_formatDisplayDate(_startDate)} – ${_formatDisplayDate(_endDate)}',
+      minSpend: resolvedMinSpend,
+      hours: (_startTime != null && _endTime != null)
+          ? 'Mon–Sun, ${_formatTime(_startTime!)}–${_formatTime(_endTime!)}'
+          : 'Mon–Sun',
+      frequency: _usesPerCustomer == 1
+          ? 'Once per customer'
+          : '$_usesPerCustomer times per customer',
+      points: resolvedPoints,
+      viewsCount: '${createdCoupon?.viewsCount ?? 0}',
+      viewsDelta: '+0%',
+      redemptionsCount: '${createdCoupon?.redeemedCount ?? 0}',
+      redemptionsDelta: '+0%',
+      redemptionRate: '0%',
+      repeatGuests: '0',
+      initialActive: resolvedActive,
     );
 
     Navigator.pushReplacementNamed(
@@ -246,7 +522,7 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
                   Expanded(
                     child: Center(
                       child: Text(
-                        'Create coupon',
+                        _isEditMode ? 'Edit coupon' : 'Create coupon',
                         style: GoogleFonts.poppins(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -319,7 +595,11 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
                                   children: [
                                     _buildFieldLabel('Start date'),
                                     const SizedBox(height: 6),
-                                    _buildSelectField('1 Oct 2026', Icons.calendar_today_rounded),
+                                    _buildSelectField(
+                                      _formatDisplayDate(_startDate),
+                                      Icons.calendar_today_rounded,
+                                      onTap: _pickStartDate,
+                                    ),
                                   ],
                                 ),
                               ),
@@ -330,7 +610,11 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
                                   children: [
                                     _buildFieldLabel('End date'),
                                     const SizedBox(height: 6),
-                                    _buildSelectField('31 Oct 2026', Icons.calendar_today_rounded),
+                                    _buildSelectField(
+                                      _formatDisplayDate(_endDate),
+                                      Icons.calendar_today_rounded,
+                                      onTap: _pickEndDate,
+                                    ),
                                   ],
                                 ),
                               ),
@@ -349,7 +633,14 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
                                   children: [
                                     _buildFieldLabel('From'),
                                     const SizedBox(height: 6),
-                                    _buildSelectField('12:00', Icons.access_time_rounded),
+                                    _buildSelectField(
+                                      _startTime != null
+                                          ? _formatTime(_startTime!)
+                                          : 'Select time',
+                                      Icons.access_time_rounded,
+                                      onTap: _pickStartTime,
+                                      isPlaceholder: _startTime == null,
+                                    ),
                                   ],
                                 ),
                               ),
@@ -360,7 +651,14 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
                                   children: [
                                     _buildFieldLabel('Until'),
                                     const SizedBox(height: 6),
-                                    _buildSelectField('22:00', Icons.access_time_rounded),
+                                    _buildSelectField(
+                                      _endTime != null
+                                          ? _formatTime(_endTime!)
+                                          : 'Select time',
+                                      Icons.access_time_rounded,
+                                      onTap: _pickEndTime,
+                                      isPlaceholder: _endTime == null,
+                                    ),
                                   ],
                                 ),
                               ),
@@ -508,7 +806,7 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
                     width: double.infinity,
                     height: 50,
                     child: ElevatedButton(
-                      onPressed: _onPublish,
+                      onPressed: _isSubmitting ? null : _onPublish,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.coral,
                         foregroundColor: Colors.white,
@@ -518,13 +816,22 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
                         ),
                         shadowColor: AppColors.coral.withValues(alpha: 0.22),
                       ),
-                      child: Text(
-                        'Publish coupon',
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      child: _isSubmitting
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              _isEditMode ? 'Save changes' : 'Publish coupon',
+                              style: GoogleFonts.poppins(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -611,10 +918,6 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
           onTap: () {
             setState(() {
               _selectedTypeIndex = index;
-              final opt = _couponTypes[index];
-              _titleController.text = opt.defaultTitle;
-              _descController.text = opt.defaultDesc;
-              _discountController.text = opt.defaultDiscount;
             });
           },
           child: Container(
@@ -758,32 +1061,174 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
     );
   }
 
-  Widget _buildSelectField(String text, IconData icon) {
-    return Container(
-      height: 46,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.line),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              text,
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                color: AppColors.navy,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+  static const List<String> _monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  String _formatDisplayDate(DateTime date) =>
+      '${date.day} ${_monthNames[date.month - 1]} ${date.year}';
+
+  String _formatShortDate(DateTime date) =>
+      '${date.day} ${_monthNames[date.month - 1]}';
+
+  String _formatApiDate(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '${date.year}-$month-$day';
+  }
+
+  Future<void> _pickStartDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _startDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.coral,
+              onPrimary: Colors.white,
+              onSurface: AppColors.navy,
             ),
           ),
-          const SizedBox(width: 4),
-          Icon(icon, size: 18, color: AppColors.text),
-        ],
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _startDate = picked;
+      if (_endDate.isBefore(_startDate)) {
+        _endDate = _startDate;
+      }
+    });
+  }
+
+  Future<void> _pickEndDate() async {
+    final initial = _endDate.isBefore(_startDate) ? _startDate : _endDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: _startDate,
+      lastDate: DateTime(2100),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.coral,
+              onPrimary: Colors.white,
+              onSurface: AppColors.navy,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _endDate = picked;
+    });
+  }
+
+  String _formatTime(TimeOfDay time) {
+    final hour = time.hour.toString().padLeft(2, '0');
+    final minute = time.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+
+  Future<void> _pickStartTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _startTime ?? TimeOfDay.now(),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.coral,
+              onPrimary: Colors.white,
+              onSurface: AppColors.navy,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _startTime = picked;
+    });
+  }
+
+  Future<void> _pickEndTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _endTime ?? _startTime ?? TimeOfDay.now(),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.coral,
+              onPrimary: Colors.white,
+              onSurface: AppColors.navy,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _endTime = picked;
+    });
+  }
+
+  Widget _buildSelectField(
+    String text,
+    IconData icon, {
+    VoidCallback? onTap,
+    bool isPlaceholder = false,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        height: 46,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.line),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                text,
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  color: isPlaceholder ? AppColors.text : AppColors.navy,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(icon, size: 18, color: AppColors.text),
+          ],
+        ),
       ),
     );
   }
@@ -1143,7 +1588,7 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                'Until 31 Oct',
+                                'Until ${_formatShortDate(_endDate)}',
                                 style: GoogleFonts.poppins(
                                   fontSize: 11,
                                   height: 16 / 11,

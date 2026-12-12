@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/api/api_exception.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/extensions/localization_extension.dart';
 import '../../../core/routes/app_router.dart';
+import '../../../core/storage/token_storage_service.dart';
 import '../../../core/widgets/restaurant_bottom_nav_bar.dart';
+import '../../../data/models/restaurant/restaurant_coupon_api_model.dart';
+import '../../../data/repositories/restaurant/restaurant_coupon_repository.dart';
 import '../../restaurant_dashboard/view/restaurant_dashboard_page.dart';
 import 'restaurant_coupon_detail_page.dart';
 
@@ -20,22 +24,64 @@ class RestaurantCouponsPage extends StatelessWidget {
 
 class RestaurantCouponsContentView extends StatefulWidget {
   final int initialTab;
+  final RestaurantCouponRepository? couponRepository;
 
-  const RestaurantCouponsContentView({super.key, this.initialTab = 0});
+  const RestaurantCouponsContentView({
+    super.key,
+    this.initialTab = 0,
+    this.couponRepository,
+  });
 
   @override
-  State<RestaurantCouponsContentView> createState() => _RestaurantCouponsContentViewState();
+  State<RestaurantCouponsContentView> createState() =>
+      _RestaurantCouponsContentViewState();
 }
 
-class _RestaurantCouponsContentViewState extends State<RestaurantCouponsContentView> {
+class _RestaurantCouponsContentViewState
+    extends State<RestaurantCouponsContentView> {
   late int _selectedTab;
   late final ScrollController _scrollController;
+  late final RestaurantCouponRepository _couponRepository;
+
+  bool _isLoading = true;
+  String? _errorMessage;
+  List<RestaurantCouponModel> _coupons = const [];
+  CouponListCounts _counts = const CouponListCounts();
+  CouponPlanSummary _planSummary = const CouponPlanSummary();
+
+  static const List<String> _monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  static const Map<String, String> _dayLabels = {
+    'MON': 'Mon',
+    'TUE': 'Tue',
+    'WED': 'Wed',
+    'THU': 'Thu',
+    'FRI': 'Fri',
+    'SAT': 'Sat',
+    'SUN': 'Sun',
+  };
 
   @override
   void initState() {
     super.initState();
     _selectedTab = widget.initialTab;
     _scrollController = ScrollController();
+    _couponRepository =
+        widget.couponRepository ?? DefaultRestaurantCouponRepository();
+    _fetchCoupons();
   }
 
   @override
@@ -44,87 +90,259 @@ class _RestaurantCouponsContentViewState extends State<RestaurantCouponsContentV
     super.dispose();
   }
 
+  Future<void> _fetchCoupons({bool showLoader = true}) async {
+    if (!mounted) return;
+    setState(() {
+      if (showLoader) {
+        _isLoading = true;
+      }
+      _errorMessage = null;
+    });
+
+    try {
+      final storage = await TokenStorageService.getInstance();
+      final token = await storage.getAccessToken();
+      if (token == null || token.trim().isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _coupons = const [];
+          _counts = const CouponListCounts();
+          _planSummary = const CouponPlanSummary();
+          _isLoading = false;
+        });
+        return;
+      }
+
+      final response = await _couponRepository.getCoupons(authToken: token);
+      if (!mounted) return;
+      setState(() {
+        _coupons = response.data.coupons;
+        _counts = response.data.counts;
+        _planSummary = response.data.planSummary;
+        _isLoading = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.message;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Failed to load coupons: $e';
+        _isLoading = false;
+      });
+    }
+  }
+
+  List<RestaurantCouponModel> _couponsForTab(int tabIndex) {
+    return _coupons.where((c) {
+      final normalizedTab = c.tab.trim().toLowerCase();
+      final normalizedStatus = c.status.trim().toUpperCase();
+      if (tabIndex == 0) {
+        if (normalizedTab.isNotEmpty) return normalizedTab == 'active';
+        return normalizedStatus == 'ACTIVE';
+      }
+      if (tabIndex == 1) {
+        if (normalizedTab.isNotEmpty) return normalizedTab == 'scheduled';
+        return normalizedStatus == 'SCHEDULED';
+      }
+      if (normalizedTab.isNotEmpty) {
+        return normalizedTab != 'active' && normalizedTab != 'scheduled';
+      }
+      return normalizedStatus != 'ACTIVE' && normalizedStatus != 'SCHEDULED';
+    }).toList();
+  }
+
+  String _formatShortDate(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    final dt = DateTime.tryParse(raw.trim());
+    if (dt == null) return '';
+    return '${dt.day} ${_monthNames[dt.month - 1]}';
+  }
+
+  String _formatFullDate(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    final dt = DateTime.tryParse(raw.trim());
+    if (dt == null) return '';
+    return '${dt.day} ${_monthNames[dt.month - 1]} ${dt.year}';
+  }
+
+  String _formatDays(List<String> days) {
+    if (days.isEmpty) return '';
+    if (days.length == 7) return 'Mon–Sun';
+    return days.map((d) => _dayLabels[d.toUpperCase()] ?? d).join(', ');
+  }
+
+  String _formatHours(RestaurantCouponModel c) {
+    final daysStr = _formatDays(c.availableDays);
+    final hasStart = c.startTime != null && c.startTime!.trim().isNotEmpty;
+    final hasEnd = c.endTime != null && c.endTime!.trim().isNotEmpty;
+    final timeStr = (hasStart && hasEnd) ? '${c.startTime}–${c.endTime}' : '';
+    if (daysStr.isNotEmpty && timeStr.isNotEmpty) return '$daysStr, $timeStr';
+    if (daysStr.isNotEmpty) return daysStr;
+    return timeStr;
+  }
+
+  String _formatCouponDesc(RestaurantCouponModel c) {
+    final parts = <String>[];
+    final from = _formatShortDate(c.validFrom);
+    final until = _formatShortDate(c.validUntil);
+    if (from.isNotEmpty && until.isNotEmpty) {
+      parts.add('$from – $until');
+    } else if (until.isNotEmpty) {
+      parts.add('Until $until');
+    }
+    if (c.minimumPurchaseHuf != null && c.minimumPurchaseHuf! > 0) {
+      parts.add('Min. ${c.minimumPurchaseHuf} HUF');
+    } else if (c.availableDays.isNotEmpty && c.availableDays.length < 7) {
+      parts.add(_formatDays(c.availableDays));
+    }
+    if (parts.isNotEmpty) return parts.join(' · ');
+    return c.description;
+  }
+
+  String _formatStatusLabel(RestaurantCouponModel c, _CouponStatusType type) {
+    final raw = c.displayStatus.trim().isNotEmpty
+        ? c.displayStatus.trim()
+        : c.status.trim();
+    if (raw.isNotEmpty) {
+      return raw[0].toUpperCase() + raw.substring(1).toLowerCase();
+    }
+    switch (type) {
+      case _CouponStatusType.active:
+        return 'Active';
+      case _CouponStatusType.scheduled:
+        return 'Scheduled';
+      case _CouponStatusType.expired:
+        return 'Expired';
+      case _CouponStatusType.inactive:
+        return 'Inactive';
+    }
+  }
+
+  _CouponStatusType _resolveStatusType(RestaurantCouponModel c) {
+    final normalizedTab = c.tab.trim().toLowerCase();
+    final normalizedStatus = c.status.trim().toUpperCase();
+    if (normalizedTab == 'active' || normalizedStatus == 'ACTIVE') {
+      return _CouponStatusType.active;
+    }
+    if (normalizedTab == 'scheduled' || normalizedStatus == 'SCHEDULED') {
+      return _CouponStatusType.scheduled;
+    }
+    if (normalizedStatus == 'EXPIRED') {
+      return _CouponStatusType.expired;
+    }
+    return _CouponStatusType.inactive;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final activeCount =
+        _counts.active > 0 ? _counts.active : _couponsForTab(0).length;
+    final scheduledCount =
+        _counts.scheduled > 0 ? _counts.scheduled : _couponsForTab(1).length;
+    final expiredCount = _counts.expiredInactive > 0
+        ? _counts.expiredInactive
+        : _couponsForTab(2).length;
+
     return Column(
       children: [
-            // Top Bar (.bar)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Text(
-                    context.l10n.navCoupons,
-                    style: GoogleFonts.poppins(
-                      fontSize: 22,
-                      height: 1.36,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                  SizedBox(
-                    height: 36,
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.pushNamed(context, AppRoutes.restaurantCouponForm);
-                      },
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: Text(
-                        context.l10n.createCoupon,
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.coral,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Tabs (.tabs)
-            Container(
-              decoration: const BoxDecoration(
-                color: AppColors.cream,
-                border: Border(bottom: BorderSide(color: AppColors.line)),
-              ),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    _buildTab(0, context.l10n.activeCouponsTab),
-                    const SizedBox(width: 22),
-                    _buildTab(1, context.l10n.scheduledCouponsTab),
-                    const SizedBox(width: 22),
-                    _buildTab(2, context.l10n.expiredCouponsTab),
-                  ],
+        // Top Bar (.bar)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Text(
+                context.l10n.navCoupons,
+                style: GoogleFonts.poppins(
+                  fontSize: 22,
+                  height: 1.36,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navy,
                 ),
               ),
-            ),
-
-            // Scrollable Content (.scroll)
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                physics: const ClampingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 100),
-                child: _buildTabContent(),
+              SizedBox(
+                height: 36,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    await Navigator.pushNamed(
+                      context,
+                      AppRoutes.restaurantCouponForm,
+                    );
+                    if (mounted) {
+                      _fetchCoupons();
+                    }
+                  },
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(
+                    context.l10n.createCoupon,
+                    style: GoogleFonts.poppins(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.coral,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
               ),
+            ],
+          ),
+        ),
+
+        // Tabs (.tabs)
+        Container(
+          decoration: const BoxDecoration(
+            color: AppColors.cream,
+            border: Border(bottom: BorderSide(color: AppColors.line)),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                _buildTab(0, 'Active · $activeCount'),
+                const SizedBox(width: 22),
+                _buildTab(1, 'Scheduled · $scheduledCount'),
+                const SizedBox(width: 22),
+                _buildTab(
+                  2,
+                  expiredCount > 0
+                      ? 'Expired / inactive · $expiredCount'
+                      : 'Expired / inactive',
+                ),
+              ],
             ),
-          ],
-        );
+          ),
+        ),
+
+        // Scrollable Content (.scroll)
+        Expanded(
+          child: RefreshIndicator(
+            color: AppColors.coral,
+            onRefresh: () => _fetchCoupons(showLoader: false),
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics(),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 100),
+              child: _buildTabContent(),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildTab(int index, String title) {
@@ -160,223 +378,253 @@ class _RestaurantCouponsContentViewState extends State<RestaurantCouponsContentV
   }
 
   Widget _buildTabContent() {
-    switch (_selectedTab) {
-      case 0:
-        return _buildActiveCouponsList();
-      case 1:
-        return _buildScheduledCouponsList();
-      case 2:
-        return _buildExpiredCouponsList();
-      default:
-        return _buildActiveCouponsList();
+    if (_isLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 80),
+        child: Center(
+          child: CircularProgressIndicator(color: AppColors.coral),
+        ),
+      );
     }
-  }
 
-  Widget _buildActiveCouponsList() {
+    if (_errorMessage != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 60),
+        child: Column(
+          children: [
+            const Icon(
+              Icons.error_outline_rounded,
+              size: 40,
+              color: Color(0xFFE03131),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _errorMessage!,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 14,
+                color: AppColors.navy,
+              ),
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: _fetchCoupons,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.coral,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                'Retry',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final list = _couponsForTab(_selectedTab);
+
+    if (list.isEmpty) {
+      final emptyTitle = _selectedTab == 0
+          ? 'No active coupons yet'
+          : (_selectedTab == 1
+              ? 'No scheduled coupons'
+              : 'No expired or inactive coupons');
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 64),
+        child: Center(
+          child: Column(
+            children: [
+              const Icon(
+                Icons.confirmation_number_outlined,
+                size: 42,
+                color: Color(0xFF9CA3AF),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                emptyTitle,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navy,
+                ),
+              ),
+              if (_selectedTab == 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Tap "Create coupon" to add your first offer.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: AppColors.text,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
     return Column(
       children: [
-        _buildCouponCard(
-          valWidget: Text(
-            '20%',
-            style: GoogleFonts.poppins(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-          valBg: AppColors.coral,
-          category: 'Percentage discount',
-          title: '20% off your whole bill',
-          desc: '1 Oct – 31 Oct · Min. 5,000 HUF',
-          status: 'Active',
-          statusType: _CouponStatusType.active,
-          redeemedCount: '142',
-          ptsText: '+40 pts each',
-        ),
-        const SizedBox(height: 10),
-        _buildCouponCard(
-          valWidget: const RestaurantGiftIcon(size: 24, color: Colors.white),
-          valBg: AppColors.coral,
-          category: 'Gift item',
-          title: 'Free tiramisu with any main',
-          desc: 'Until 31 Oct · One per table',
-          status: 'Active',
-          statusType: _CouponStatusType.active,
-          redeemedCount: '88',
-          ptsText: '+25 pts each',
-        ),
-        const SizedBox(height: 10),
-        _buildCouponCard(
-          valWidget: Text(
-            '1+1',
-            style: GoogleFonts.poppins(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-          valBg: AppColors.coral,
-          category: 'Buy one, get one',
-          title: 'Second Margherita free',
-          desc: 'Weekends · Sat–Sun',
-          status: 'Active',
-          statusType: _CouponStatusType.active,
-          redeemedCount: '51',
-          ptsText: '+20 pts each',
-        ),
-        const SizedBox(height: 10),
-        _buildCouponCard(
-          valWidget: const Icon(
-            Icons.access_time_rounded,
-            size: 24,
-            color: Colors.white,
-          ),
-          valBg: AppColors.navy,
-          category: 'Happy hour',
-          title: 'Aperol spritz for 1,500 HUF',
-          desc: 'Mon–Fri, 16:00–18:00',
-          status: 'Active',
-          statusType: _CouponStatusType.active,
-          redeemedCount: '36',
-          ptsText: '+10 pts each',
-        ),
+        for (int i = 0; i < list.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          _buildCouponCard(list[i]),
+        ],
         const SizedBox(height: 12),
-        Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 20),
-          child: Text(
-            '4 of 10 active coupons on your Growth plan',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              color: AppColors.text,
+        if (_selectedTab == 0 && _planSummary.planName.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 20),
+            child: Text(
+              _planSummary.couponLimit != null
+                  ? '${_planSummary.activeCount} of ${_planSummary.couponLimit} active coupons on your ${_planSummary.planName} plan'
+                  : '${_planSummary.activeCount} active coupons on your ${_planSummary.planName} plan',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: AppColors.text,
+              ),
+            ),
+          )
+        else if (_selectedTab == 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 20),
+            child: Text(
+              'Scheduled coupons will automatically activate on their start date.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: AppColors.text,
+              ),
             ),
           ),
-        ),
       ],
     );
   }
 
-  Widget _buildScheduledCouponsList() {
-    return Column(
-      children: [
-        _buildCouponCard(
-          valWidget: Text(
-            '10%',
-            style: GoogleFonts.poppins(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
-          valBg: AppColors.coral,
-          category: 'Halloween special',
-          title: 'Spooky cocktail & dessert combo',
-          desc: 'Starts 28 Oct · 4 days left',
-          status: 'Scheduled',
-          statusType: _CouponStatusType.scheduled,
-          redeemedCount: '0',
-          ptsText: '+50 pts each',
+  Widget _buildBadgeIcon(
+    RestaurantCouponModel coupon,
+    bool isMuted,
+  ) {
+    final fg = isMuted ? const Color(0xFF71717A) : Colors.white;
+    final type = coupon.type.trim().toUpperCase();
+
+    if (coupon.discountPercent != null && coupon.discountPercent! > 0) {
+      return Text(
+        '${coupon.discountPercent}%',
+        style: GoogleFonts.poppins(
+          fontSize: 15,
+          fontWeight: FontWeight.w800,
+          color: fg,
         ),
-        const SizedBox(height: 12),
-        Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 20),
-          child: Text(
-            'Scheduled coupons will automatically activate on their start date.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              color: AppColors.text,
-            ),
-          ),
+      );
+    }
+    if (type == 'BUY_ONE_GET_ONE') {
+      return Text(
+        '1+1',
+        style: GoogleFonts.poppins(
+          fontSize: 15,
+          fontWeight: FontWeight.w800,
+          color: fg,
         ),
-      ],
-    );
+      );
+    }
+    if (type == 'GIFT_ITEM') {
+      return RestaurantGiftIcon(size: 24, color: fg);
+    }
+    if (type == 'HAPPY_HOUR') {
+      return Icon(Icons.access_time_rounded, size: 24, color: fg);
+    }
+    if (type == 'SECRET_MENU') {
+      return Icon(Icons.lock_outline_rounded, size: 22, color: fg);
+    }
+    if (type == 'MENU_DEAL' || type == 'MENU_COMBO') {
+      return Icon(Icons.restaurant_rounded, size: 22, color: fg);
+    }
+    if (type == 'FLASH_SALE') {
+      return Icon(Icons.bolt_rounded, size: 24, color: fg);
+    }
+    if (type == 'FIXED_VALUE' && coupon.fixedDiscountHuf != null) {
+      return Text(
+        '${coupon.fixedDiscountHuf}',
+        style: GoogleFonts.poppins(
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          color: fg,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+    return Icon(Icons.confirmation_number_outlined, size: 22, color: fg);
   }
 
-  Widget _buildExpiredCouponsList() {
-    return Column(
-      children: [
-        _buildCouponCard(
-          valWidget: Text(
-            '15%',
-            style: GoogleFonts.poppins(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF71717A),
-            ),
-          ),
-          valBg: const Color(0xFFE9E3D8),
-          category: 'Seasonal',
-          title: 'Truffle week',
-          desc: 'Ended 30 Sep 2026',
-          status: 'Expired',
-          statusType: _CouponStatusType.expired,
-          redeemedCount: '64',
-          actionText: 'Reuse',
-          onActionTap: () {},
-        ),
-        const SizedBox(height: 10),
-        _buildCouponCard(
-          valWidget: const Icon(
-            Icons.lock_outline_rounded,
-            size: 22,
-            color: Color(0xFF71717A),
-          ),
-          valBg: const Color(0xFFE9E3D8),
-          category: 'Secret menu',
-          title: 'Nonna’s off-menu lasagne',
-          desc: 'Deactivated 12 Sep 2026',
-          status: 'Inactive',
-          statusType: _CouponStatusType.inactive,
-          redeemedCount: '19',
-          actionText: 'Activate',
-          onActionTap: () {},
-        ),
-      ],
-    );
-  }
+  Widget _buildCouponCard(RestaurantCouponModel coupon) {
+    final statusType = _resolveStatusType(coupon);
+    final isMuted = statusType == _CouponStatusType.expired ||
+        statusType == _CouponStatusType.inactive;
+    final typeUpper = coupon.type.trim().toUpperCase();
+    final valBg = isMuted
+        ? const Color(0xFFE9E3D8)
+        : (typeUpper == 'HAPPY_HOUR' ? AppColors.navy : AppColors.coral);
 
-  Widget _buildCouponCard({
-    required Widget valWidget,
-    required Color valBg,
-    required String category,
-    required String title,
-    required String desc,
-    required String status,
-    required _CouponStatusType statusType,
-    required String redeemedCount,
-    String? ptsText,
-    String? actionText,
-    VoidCallback? onActionTap,
-  }) {
+    final category = coupon.typeLabel.trim().isNotEmpty
+        ? coupon.typeLabel.trim()
+        : coupon.type.replaceAll('_', ' ');
+    final title = coupon.title.trim();
+    final desc = _formatCouponDesc(coupon);
+    final statusLabel = _formatStatusLabel(coupon, statusType);
+    final redeemedCount = '${coupon.redeemedCount}';
+    final ptsText =
+        coupon.pointsAwarded > 0 ? '+${coupon.pointsAwarded} pts each' : null;
+
+    final validFromFull = _formatFullDate(coupon.validFrom);
+    final validUntilFull = _formatFullDate(coupon.validUntil);
+    final validityText = (validFromFull.isNotEmpty && validUntilFull.isNotEmpty)
+        ? '$statusLabel · $validFromFull – $validUntilFull'
+        : '$statusLabel · $desc';
+
     return GestureDetector(
       onTap: () {
         Navigator.pushNamed(
           context,
           AppRoutes.restaurantCouponDetail,
           arguments: RestaurantCouponDetailArgs(
+            coupon: coupon,
             title: title,
-            shortTitle: (title.trim() == '20% off your whole bill' ||
-                    title.toLowerCase() == '20% off your whole bill')
-                ? '20% off your bill'
-                : (title.length > 25 ? '${title.substring(0, 24)}...' : title),
-            typeTag: category.toLowerCase().contains('percent')
-                ? 'Percentage discount'
-                : category,
-            discountVal: category.toLowerCase().contains('percent')
-                ? '20% OFF'
-                : (title.toLowerCase().contains('free') ? 'FREE' : '1+1'),
-            validity: '$status · $desc',
-            minSpend: 'Minimum spend 5,000 HUF',
-            hours: 'Mon–Sun, 12:00–22:00',
-            frequency: 'Once per customer',
-            points: ptsText != null ? '$ptsText loyalty points' : '+40 loyalty points',
-            viewsCount: '3,480',
-            viewsDelta: '+18%',
-            redemptionsCount: redeemedCount,
-            redemptionsDelta: '+9%',
-            redemptionRate: '4.1%',
-            repeatGuests: '38',
+            shortTitle:
+                title.length > 25 ? '${title.substring(0, 24)}...' : title,
+            typeTag: category,
+            discountVal: coupon.benefitLabel.trim().isNotEmpty
+                ? coupon.benefitLabel.trim()
+                : (coupon.discountPercent != null
+                    ? '${coupon.discountPercent}% OFF'
+                    : category),
+            validity: validityText,
+            minSpend: (coupon.minimumPurchaseHuf != null &&
+                    coupon.minimumPurchaseHuf! > 0)
+                ? 'Minimum spend ${coupon.minimumPurchaseHuf} HUF'
+                : 'No minimum spend',
+            hours: _formatHours(coupon),
+            frequency: coupon.maxUsesPerCustomer == 1
+                ? 'Once per customer'
+                : '${coupon.maxUsesPerCustomer} times per customer',
+            points: '+${coupon.pointsAwarded} loyalty points',
+            viewsCount: '${coupon.viewsCount}',
+            viewsDelta: '+0%',
+            redemptionsCount: '${coupon.redeemedCount}',
+            redemptionsDelta: '+0%',
+            redemptionRate: coupon.viewsCount > 0
+                ? '${((coupon.redeemedCount / coupon.viewsCount) * 100).toStringAsFixed(1)}%'
+                : '0%',
+            repeatGuests: '0',
             initialActive: statusType == _CouponStatusType.active,
           ),
         );
@@ -389,95 +637,76 @@ class _RestaurantCouponsContentViewState extends State<RestaurantCouponsContentV
         ),
         padding: const EdgeInsets.all(14),
         child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Top row (.mc__top)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: valBg,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Center(child: valWidget),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      category.toUpperCase(),
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        height: 1.36,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.55,
-                        color: AppColors.text,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      title,
-                      style: GoogleFonts.poppins(
-                        fontSize: 14.5,
-                        height: 1.38,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.navy,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      desc,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        height: 1.42,
-                        color: AppColors.text,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              _buildStatusPill(status, statusType),
-            ],
-          ),
-
-          const SizedBox(height: 10),
-
-          // Bottom stats row (.mc__stats)
-          Container(
-            padding: const EdgeInsets.only(top: 10),
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: AppColors.line)),
-            ),
-            child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Top row (.mc__top)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                RichText(
-                  text: TextSpan(
-                    style: GoogleFonts.poppins(
-                      fontSize: 12,
-                      color: AppColors.text,
-                    ),
+                Container(
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    color: valBg,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Center(child: _buildBadgeIcon(coupon, isMuted)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      TextSpan(
-                        text: redeemedCount,
+                      Text(
+                        category.toUpperCase(),
                         style: GoogleFonts.poppins(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                          fontSize: 13,
+                          fontSize: 11,
+                          height: 1.36,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.55,
+                          color: AppColors.text,
                         ),
                       ),
-                      const TextSpan(text: ' redeemed'),
+                      const SizedBox(height: 1),
+                      Text(
+                        title,
+                        style: GoogleFonts.poppins(
+                          fontSize: 14.5,
+                          height: 1.38,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navy,
+                        ),
+                      ),
+                      if (desc.isNotEmpty) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          desc,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            height: 1.42,
+                            color: AppColors.text,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                if (ptsText != null) ...[
-                  const SizedBox(width: 16),
+                const SizedBox(width: 8),
+                _buildStatusPill(statusLabel, statusType),
+              ],
+            ),
+
+            const SizedBox(height: 10),
+
+            // Bottom stats row (.mc__stats)
+            Container(
+              padding: const EdgeInsets.only(top: 10),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.line)),
+              ),
+              child: Row(
+                children: [
                   RichText(
                     text: TextSpan(
                       style: GoogleFonts.poppins(
@@ -486,46 +715,54 @@ class _RestaurantCouponsContentViewState extends State<RestaurantCouponsContentV
                       ),
                       children: [
                         TextSpan(
-                          text: ptsText.split(' ').first,
+                          text: redeemedCount,
                           style: GoogleFonts.poppins(
                             fontWeight: FontWeight.w700,
                             color: AppColors.navy,
                             fontSize: 13,
                           ),
                         ),
-                        TextSpan(
-                          text: ' ${ptsText.split(' ').skip(1).join(' ')}',
-                        ),
+                        const TextSpan(text: ' redeemed'),
                       ],
                     ),
                   ),
-                ],
-                const Spacer(),
-                if (actionText != null)
-                  GestureDetector(
-                    onTap: onActionTap,
-                    child: Text(
-                      actionText,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.coral,
+                  if (ptsText != null) ...[
+                    const SizedBox(width: 16),
+                    RichText(
+                      text: TextSpan(
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          color: AppColors.text,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: ptsText.split(' ').first,
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navy,
+                              fontSize: 13,
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' ${ptsText.split(' ').skip(1).join(' ')}',
+                          ),
+                        ],
                       ),
                     ),
-                  )
-                else
+                  ],
+                  const Spacer(),
                   const Icon(
                     Icons.chevron_right_rounded,
                     size: 18,
                     color: AppColors.navy,
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
   }
 
   Widget _buildStatusPill(String status, _CouponStatusType type) {
@@ -587,4 +824,3 @@ enum _CouponStatusType {
   expired,
   inactive,
 }
-

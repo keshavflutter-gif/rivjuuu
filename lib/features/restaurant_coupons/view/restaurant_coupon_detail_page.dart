@@ -3,9 +3,11 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_router.dart';
 import '../../../core/widgets/restaurant_bottom_nav_bar.dart';
+import '../../../data/models/restaurant/restaurant_coupon_api_model.dart';
 
 /// Data arguments passed to [RestaurantCouponDetailPage]
 class RestaurantCouponDetailArgs {
+  final RestaurantCouponModel? coupon;
   final String title;
   final String shortTitle;
   final String typeTag;
@@ -24,6 +26,7 @@ class RestaurantCouponDetailArgs {
   final bool initialActive;
 
   const RestaurantCouponDetailArgs({
+    this.coupon,
     this.title = '20% off your whole bill',
     this.shortTitle = '20% off your bill',
     this.typeTag = 'Percentage discount',
@@ -145,6 +148,7 @@ class _RestaurantCouponDetailPageState
                       Navigator.pushNamed(
                         context,
                         AppRoutes.restaurantCouponForm,
+                        arguments: widget.args.coupon,
                       );
                     },
                     child: Container(
@@ -517,7 +521,11 @@ class _RestaurantCouponDetailPageState
               ),
               GestureDetector(
                 onTap: () {
-                  Navigator.pushNamed(context, AppRoutes.restaurantCouponForm);
+                  Navigator.pushNamed(
+                    context,
+                    AppRoutes.restaurantCouponForm,
+                    arguments: widget.args.coupon,
+                  );
                 },
                 child: Text(
                   'Edit',

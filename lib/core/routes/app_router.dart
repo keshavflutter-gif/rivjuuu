@@ -49,6 +49,7 @@ import '../../features/restaurant_registration/view/registration_approved_page.d
 import '../../features/restaurant_registration/view/registration_rejected_page.dart';
 import '../../features/restaurant_registration/view/choose_plan_page.dart';
 import '../../features/restaurant_dashboard/view/restaurant_dashboard_page.dart';
+import '../../data/models/restaurant/restaurant_coupon_api_model.dart';
 import '../../features/restaurant_coupons/view/restaurant_coupons_page.dart';
 import '../../features/restaurant_coupons/view/restaurant_coupon_form_page.dart';
 import '../../features/restaurant_coupons/view/restaurant_coupon_detail_page.dart';
@@ -898,11 +899,14 @@ class AppRoutes {
           },
         );
       case restaurantCouponForm:
+        final existingCoupon = settings.arguments is RestaurantCouponModel
+            ? settings.arguments as RestaurantCouponModel
+            : null;
         return PageRouteBuilder<void>(
           settings: settings,
           transitionDuration: const Duration(milliseconds: 300),
           pageBuilder: (_, animation, secondaryAnimation) =>
-              const RestaurantCouponFormPage(),
+              RestaurantCouponFormPage(existingCoupon: existingCoupon),
           transitionsBuilder: (_, animation, secondaryAnimation, child) {
             final offsetAnim = Tween<Offset>(
               begin: const Offset(1, 0),

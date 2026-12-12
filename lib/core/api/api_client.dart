@@ -177,6 +177,16 @@ class ApiClient {
       return 'Static Page Detail';
     }
 
+    if (path == ApiEndpoints.couponList) {
+      return 'Coupon List';
+    }
+    if (path == ApiEndpoints.couponCreate) {
+      return 'Coupon Create';
+    }
+    if (RegExp(r'^/coupon/[^/]+$').hasMatch(path)) {
+      return method == 'GET' ? 'Coupon Detail' : 'Update Coupon';
+    }
+
     return '$method $path';
   }
 
