@@ -183,6 +183,12 @@ class ApiClient {
     if (path == ApiEndpoints.couponCreate) {
       return 'Coupon Create';
     }
+    if (RegExp(r'^/coupon/[^/]+/status$').hasMatch(path)) {
+      return 'Activate / Deactivate Coupon Status';
+    }
+    if (RegExp(r'^/coupon/[^/]+/reuse$').hasMatch(path)) {
+      return 'Reuse Expired / Inactive Coupon';
+    }
     if (RegExp(r'^/coupon/[^/]+$').hasMatch(path)) {
       return method == 'GET' ? 'Coupon Detail' : 'Update Coupon';
     }

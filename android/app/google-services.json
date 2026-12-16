@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "242784786857",
+    "project_id": "rivjuuu-1",
+    "storage_bucket": "rivjuuu-1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:242784786857:android:6272c7cbffe6b16e168cb8",
+        "android_client_info": {
+          "package_name": "com.rivjuuu.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "242784786857-3f9md4thkbmlf8rumkfthnh0uk6lr3tv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rivjuuu.app",
+            "certificate_hash": "8dd17138814d888e979b9c73cad4cf5acfa23fe1"
+          }
+        },
+        {
+          "client_id": "242784786857-blfmua03vf0jkj9f69gc80heack8h5ca.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAMkht0w9JFUeNrb64V8msAmGQSDer78W0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "242784786857-blfmua03vf0jkj9f69gc80heack8h5ca.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

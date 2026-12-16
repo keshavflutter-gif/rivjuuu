@@ -354,7 +354,14 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
 
         final CreateCouponResponse response;
         if (_isEditMode && widget.existingCoupon!.id.isNotEmpty) {
+          final resolvedLocale = (widget.existingCoupon!.translations.isNotEmpty &&
+                  widget.existingCoupon!.translations.first.locale
+                      .trim()
+                      .isNotEmpty)
+              ? widget.existingCoupon!.translations.first.locale.trim()
+              : 'en';
           final updateRequest = UpdateCouponRequest(
+            type: apiType,
             title: title,
             description: description,
             discountPercent: discountSuffix == '%' ? numericDiscount : null,
@@ -378,8 +385,16 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
             firstTimeOnly: _firstTimeOnly,
             termsAndConditions: terms,
             pointsAwarded: _pointsAfterRedemption,
-            status: _publishActive ? 'ACTIVE' : 'INACTIVE',
-            locale: 'en',
+            publishAsActive: _publishActive,
+            locale: resolvedLocale,
+            translations: [
+              CouponTranslationInput(
+                locale: resolvedLocale,
+                title: title,
+                description: description,
+                termsAndConditions: terms,
+              ),
+            ],
           );
           response = await _couponRepository.updateCoupon(
             authToken: token,

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/api/api_exception.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_router.dart';
+import '../../../core/storage/token_storage_service.dart';
+import '../../../core/widgets/app_top_snack_bar.dart';
 import '../../../core/widgets/restaurant_bottom_nav_bar.dart';
 import '../../../data/models/restaurant/restaurant_coupon_api_model.dart';
+import '../../../data/repositories/restaurant/restaurant_coupon_repository.dart';
 
 /// Data arguments passed to [RestaurantCouponDetailPage]
 class RestaurantCouponDetailArgs {
@@ -48,10 +52,12 @@ class RestaurantCouponDetailArgs {
 
 class RestaurantCouponDetailPage extends StatefulWidget {
   final RestaurantCouponDetailArgs args;
+  final RestaurantCouponRepository? couponRepository;
 
   const RestaurantCouponDetailPage({
     super.key,
     this.args = const RestaurantCouponDetailArgs(),
+    this.couponRepository,
   });
 
   @override
@@ -62,34 +68,266 @@ class RestaurantCouponDetailPage extends StatefulWidget {
 class _RestaurantCouponDetailPageState
     extends State<RestaurantCouponDetailPage> {
   late bool _isActive;
+  late RestaurantCouponDetailArgs _args;
+  late final RestaurantCouponRepository _couponRepository;
+  bool _isLoading = false;
+  bool _isTogglingStatus = false;
+  List<CouponRecentRedemptionModel> _recentRedemptions = const [];
+
+  static const List<String> _monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  static const Map<String, String> _dayLabels = {
+    'MON': 'Mon',
+    'TUE': 'Tue',
+    'WED': 'Wed',
+    'THU': 'Thu',
+    'FRI': 'Fri',
+    'SAT': 'Sat',
+    'SUN': 'Sun',
+  };
 
   @override
   void initState() {
     super.initState();
+    _args = widget.args;
     _isActive = widget.args.initialActive;
+    _couponRepository =
+        widget.couponRepository ?? DefaultRestaurantCouponRepository();
+
+    final couponId = widget.args.coupon?.id ?? '';
+    if (couponId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _fetchCouponDetails();
+        }
+      });
+    }
   }
 
-  void _toggleActiveStatus() {
+  String _formatDate(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    final dt = DateTime.tryParse(raw.trim());
+    if (dt == null) return '';
+    return '${dt.day} ${_monthNames[dt.month - 1]} ${dt.year}';
+  }
+
+  String _formatHours(RestaurantCouponModel c) {
+    final daysStr = c.availableDays.isEmpty
+        ? ''
+        : (c.availableDays.length == 7
+            ? 'Mon–Sun'
+            : c.availableDays
+                .map((d) => _dayLabels[d.toUpperCase()] ?? d)
+                .join(', '));
+    final hasStart = c.startTime != null && c.startTime!.trim().isNotEmpty;
+    final hasEnd = c.endTime != null && c.endTime!.trim().isNotEmpty;
+    final timeStr = (hasStart && hasEnd) ? '${c.startTime}–${c.endTime}' : '';
+    if (daysStr.isNotEmpty && timeStr.isNotEmpty) return '$daysStr, $timeStr';
+    if (daysStr.isNotEmpty) return daysStr;
+    return timeStr;
+  }
+
+  String _formatDelta(num delta) {
+    if (delta > 0) return '+$delta%';
+    if (delta < 0) return '$delta%';
+    return '+0%';
+  }
+
+  Future<void> _fetchCouponDetails() async {
+    final couponId = _args.coupon?.id ?? '';
+    if (couponId.isEmpty || !mounted) return;
+
+    final locale = Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
+    setState(() => _isLoading = true);
+
+    try {
+      final storage = await TokenStorageService.getInstance();
+      final token = await storage.getAccessToken();
+      if (token == null || token.trim().isEmpty) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+
+      final response = await _couponRepository.getCouponDetails(
+        authToken: token,
+        couponId: couponId,
+        locale: locale,
+      );
+      if (!mounted || response.data == null) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+
+      final detail = response.data!;
+      final c = detail.coupon;
+      final stats = detail.stats;
+      final isActive = c.status.trim().toUpperCase() == 'ACTIVE';
+      final statusLabel = c.displayStatus.trim().isNotEmpty
+          ? c.displayStatus.trim()[0].toUpperCase() +
+              c.displayStatus.trim().substring(1).toLowerCase()
+          : (isActive ? 'Active' : 'Inactive');
+      final fromStr = _formatDate(c.validFrom);
+      final untilStr = _formatDate(c.validUntil);
+      final validityStr = (fromStr.isNotEmpty && untilStr.isNotEmpty)
+          ? '$statusLabel · $fromStr – $untilStr'
+          : _args.validity;
+      final title = c.title.trim().isNotEmpty ? c.title.trim() : _args.title;
+      final category = c.typeLabel.trim().isNotEmpty
+          ? c.typeLabel.trim()
+          : (c.type.isNotEmpty ? c.type.replaceAll('_', ' ') : _args.typeTag);
+
+      setState(() {
+        _isActive = isActive;
+        _recentRedemptions = detail.recentRedemptions;
+        _args = RestaurantCouponDetailArgs(
+          coupon: c,
+          title: title,
+          shortTitle:
+              title.length > 25 ? '${title.substring(0, 24)}...' : title,
+          typeTag: category,
+          discountVal: c.benefitLabel.trim().isNotEmpty
+              ? c.benefitLabel.trim()
+              : (c.discountPercent != null
+                  ? '${c.discountPercent}% OFF'
+                  : _args.discountVal),
+          validity: validityStr,
+          minSpend: (c.minimumPurchaseHuf != null && c.minimumPurchaseHuf! > 0)
+              ? 'Minimum spend ${c.minimumPurchaseHuf} HUF'
+              : 'No minimum spend',
+          hours: _formatHours(c),
+          frequency: c.maxUsesPerCustomer == 1
+              ? 'Once per customer'
+              : '${c.maxUsesPerCustomer} times per customer',
+          points: '+${c.pointsAwarded} loyalty points',
+          viewsCount: '${stats.views}',
+          viewsDelta: _formatDelta(stats.viewsDeltaPercent),
+          redemptionsCount: '${stats.redemptions}',
+          redemptionsDelta: _formatDelta(stats.redemptionsDeltaPercent),
+          redemptionRate: '${stats.redemptionRate}%',
+          repeatGuests: '${stats.repeatGuests}',
+          initialActive: isActive,
+        );
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _toggleActiveStatus() async {
+    if (_isTogglingStatus) return;
+
+    final nextActive = !_isActive;
+    final couponId = _args.coupon?.id ?? '';
+
+    if (couponId.isNotEmpty) {
+      final storage = await TokenStorageService.getInstance();
+      final token = await storage.getAccessToken();
+      if (token != null && token.trim().isNotEmpty) {
+        if (!mounted) return;
+        setState(() => _isTogglingStatus = true);
+        try {
+          final response = await _couponRepository.toggleCouponStatus(
+            authToken: token,
+            couponId: couponId,
+            isActive: nextActive,
+          );
+          if (!mounted) return;
+          final updated = response.data;
+          final resolvedActive = updated != null
+              ? updated.status.trim().toUpperCase() == 'ACTIVE'
+              : nextActive;
+          setState(() {
+            _isActive = resolvedActive;
+            if (updated != null) {
+              final statusLabel = updated.displayStatus.trim().isNotEmpty
+                  ? updated.displayStatus.trim()[0].toUpperCase() +
+                      updated.displayStatus.trim().substring(1).toLowerCase()
+                  : (resolvedActive ? 'Active' : 'Inactive');
+              final fromStr = _formatDate(updated.validFrom);
+              final untilStr = _formatDate(updated.validUntil);
+              final validityStr = (fromStr.isNotEmpty && untilStr.isNotEmpty)
+                  ? '$statusLabel · $fromStr – $untilStr'
+                  : _args.validity;
+              _args = RestaurantCouponDetailArgs(
+                coupon: updated,
+                title: _args.title,
+                shortTitle: _args.shortTitle,
+                typeTag: _args.typeTag,
+                discountVal: _args.discountVal,
+                validity: validityStr,
+                minSpend: _args.minSpend,
+                hours: _args.hours,
+                frequency: _args.frequency,
+                points: _args.points,
+                viewsCount: _args.viewsCount,
+                viewsDelta: _args.viewsDelta,
+                redemptionsCount: _args.redemptionsCount,
+                redemptionsDelta: _args.redemptionsDelta,
+                redemptionRate: _args.redemptionRate,
+                repeatGuests: _args.repeatGuests,
+                initialActive: resolvedActive,
+              );
+            }
+            _isTogglingStatus = false;
+          });
+          showTopSnackBar(
+            context,
+            message: response.message.isNotEmpty
+                ? response.message
+                : (resolvedActive
+                    ? 'Coupon activated successfully'
+                    : 'Coupon deactivated successfully'),
+          );
+          return;
+        } on ApiException catch (e) {
+          if (!mounted) return;
+          setState(() => _isTogglingStatus = false);
+          showTopSnackBar(context, message: e.message, isSuccess: false);
+          return;
+        } catch (e) {
+          if (!mounted) return;
+          setState(() => _isTogglingStatus = false);
+          showTopSnackBar(
+            context,
+            message: 'Failed to update coupon status: $e',
+            isSuccess: false,
+          );
+          return;
+        }
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
-      _isActive = !_isActive;
+      _isActive = nextActive;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          _isActive
-              ? 'Coupon activated successfully'
-              : 'Coupon deactivated successfully',
-          style: GoogleFonts.poppins(color: Colors.white),
-        ),
-        backgroundColor: _isActive ? const Color(0xFF1F7A45) : const Color(0xFFFE552E),
-        duration: const Duration(seconds: 2),
-      ),
+    showTopSnackBar(
+      context,
+      message: _isActive
+          ? 'Coupon activated successfully'
+          : 'Coupon deactivated successfully',
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final args = widget.args;
+    final args = _args;
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -148,7 +386,7 @@ class _RestaurantCouponDetailPageState
                       Navigator.pushNamed(
                         context,
                         AppRoutes.restaurantCouponForm,
-                        arguments: widget.args.coupon,
+                        arguments: _args.coupon,
                       );
                     },
                     child: Container(
@@ -346,8 +584,14 @@ class _RestaurantCouponDetailPageState
           // Subtitle / Rest (.cd-card__rest)
           Text(
             _isActive
-                ? 'Active · 1 Oct – 31 Oct 2026'
-                : 'Inactive · 1 Oct – 31 Oct 2026',
+                ? args.validity.replaceFirst(
+                    RegExp(r'^Inactive\s*·\s*', caseSensitive: false),
+                    'Active · ',
+                  )
+                : args.validity.replaceFirst(
+                    RegExp(r'^Active\s*·\s*', caseSensitive: false),
+                    'Inactive · ',
+                  ),
             style: GoogleFonts.poppins(
               fontSize: 13,
               fontWeight: FontWeight.w400,
@@ -524,7 +768,7 @@ class _RestaurantCouponDetailPageState
                   Navigator.pushNamed(
                     context,
                     AppRoutes.restaurantCouponForm,
-                    arguments: widget.args.coupon,
+                    arguments: _args.coupon,
                   );
                 },
                 child: Text(
@@ -594,6 +838,81 @@ class _RestaurantCouponDetailPageState
   }
 
   Widget _buildRecentRedemptionsFeed() {
+    if (_isLoading) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.line),
+        ),
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: const Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: AppColors.coral,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_args.coupon != null && _recentRedemptions.isEmpty) {
+      return Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.line),
+        ),
+        padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+        child: Text(
+          'No redemptions yet',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.poppins(
+            fontSize: 13.5,
+            color: AppColors.text,
+          ),
+        ),
+      );
+    }
+
+    if (_recentRedemptions.isNotEmpty) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.line),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Column(
+          children: [
+            for (int i = 0; i < _recentRedemptions.length; i++) ...[
+              if (i > 0)
+                const Divider(height: 1, thickness: 1, color: AppColors.line),
+              _buildFeedItem(
+                initials: _recentRedemptions[i].initials,
+                name: _recentRedemptions[i].customerName,
+                time: _recentRedemptions[i].timeLabel,
+                points: '+${_recentRedemptions[i].pointsAwarded} pts',
+                avatarBg: i % 3 == 0
+                    ? const Color(0xFFFFE8E0)
+                    : (i % 3 == 1
+                        ? const Color(0xFFE9E3D8)
+                        : const Color(0xFF18181B)),
+                avatarTextColor: i % 3 == 0
+                    ? const Color(0xFFFE552E)
+                    : (i % 3 == 1 ? const Color(0xFF3F3F46) : Colors.white),
+                isLast: i == _recentRedemptions.length - 1,
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -711,7 +1030,7 @@ class _RestaurantCouponDetailPageState
       height: 50,
       width: double.infinity,
       child: OutlinedButton(
-        onPressed: _toggleActiveStatus,
+        onPressed: _isTogglingStatus ? null : _toggleActiveStatus,
         style: OutlinedButton.styleFrom(
           backgroundColor: Colors.white,
           side: const BorderSide(color: AppColors.line),
@@ -720,7 +1039,16 @@ class _RestaurantCouponDetailPageState
           ),
           elevation: 0,
         ),
-        child: Row(
+        child: _isTogglingStatus
+            ? SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: color,
+                ),
+              )
+            : Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(icon, size: 20, color: color),

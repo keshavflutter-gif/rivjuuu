@@ -5,6 +5,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/extensions/localization_extension.dart';
 import '../../../core/routes/app_router.dart';
 import '../../../core/storage/token_storage_service.dart';
+import '../../../core/widgets/app_top_snack_bar.dart';
 import '../../../core/widgets/restaurant_bottom_nav_bar.dart';
 import '../../../data/models/restaurant/restaurant_coupon_api_model.dart';
 import '../../../data/repositories/restaurant/restaurant_coupon_repository.dart';
@@ -45,6 +46,7 @@ class _RestaurantCouponsContentViewState
 
   bool _isLoading = true;
   String? _errorMessage;
+  final Set<String> _actionCouponIds = {};
   List<RestaurantCouponModel> _coupons = const [];
   CouponListCounts _counts = const CouponListCounts();
   CouponPlanSummary _planSummary = const CouponPlanSummary();
@@ -81,7 +83,22 @@ class _RestaurantCouponsContentViewState
     _scrollController = ScrollController();
     _couponRepository =
         widget.couponRepository ?? DefaultRestaurantCouponRepository();
-    _fetchCoupons();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _fetchCoupons();
+      }
+    });
+  }
+
+  String _tabKey(int index) {
+    switch (index) {
+      case 1:
+        return 'scheduled';
+      case 2:
+        return 'expired';
+      default:
+        return 'active';
+    }
   }
 
   @override
@@ -92,6 +109,7 @@ class _RestaurantCouponsContentViewState
 
   Future<void> _fetchCoupons({bool showLoader = true}) async {
     if (!mounted) return;
+    final locale = Localizations.maybeLocaleOf(context)?.languageCode ?? 'en';
     setState(() {
       if (showLoader) {
         _isLoading = true;
@@ -113,7 +131,11 @@ class _RestaurantCouponsContentViewState
         return;
       }
 
-      final response = await _couponRepository.getCoupons(authToken: token);
+      final response = await _couponRepository.getCoupons(
+        authToken: token,
+        tab: _tabKey(_selectedTab),
+        locale: locale,
+      );
       if (!mounted) return;
       setState(() {
         _coupons = response.data.coupons;
@@ -133,6 +155,100 @@ class _RestaurantCouponsContentViewState
         _errorMessage = 'Failed to load coupons: $e';
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _onActivateCoupon(RestaurantCouponModel coupon) async {
+    if (coupon.id.isEmpty || _actionCouponIds.contains(coupon.id)) return;
+    final storage = await TokenStorageService.getInstance();
+    final token = await storage.getAccessToken();
+    if (token == null || token.trim().isEmpty || !mounted) return;
+
+    setState(() => _actionCouponIds.add(coupon.id));
+    try {
+      final response = await _couponRepository.toggleCouponStatus(
+        authToken: token,
+        couponId: coupon.id,
+        isActive: true,
+      );
+      if (!mounted) return;
+      showTopSnackBar(
+        context,
+        message: response.message.isNotEmpty
+            ? response.message
+            : 'Coupon activated successfully',
+      );
+      await _fetchCoupons(showLoader: false);
+    } on ApiException catch (e) {
+      if (mounted) {
+        showTopSnackBar(context, message: e.message, isSuccess: false);
+      }
+    } catch (e) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: 'Failed to activate coupon: $e',
+          isSuccess: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _actionCouponIds.remove(coupon.id));
+      }
+    }
+  }
+
+  Future<void> _onReuseCoupon(RestaurantCouponModel coupon) async {
+    if (coupon.id.isEmpty || _actionCouponIds.contains(coupon.id)) return;
+    final storage = await TokenStorageService.getInstance();
+    final token = await storage.getAccessToken();
+    if (token == null || token.trim().isEmpty || !mounted) return;
+
+    final now = DateTime.now();
+    final validFrom = DateTime.utc(now.year, now.month, now.day);
+    final endDay = validFrom.add(const Duration(days: 31));
+    final validUntil = DateTime.utc(
+      endDay.year,
+      endDay.month,
+      endDay.day,
+      23,
+      59,
+      59,
+    );
+
+    setState(() => _actionCouponIds.add(coupon.id));
+    try {
+      final response = await _couponRepository.reuseCoupon(
+        authToken: token,
+        couponId: coupon.id,
+        validFrom: validFrom.toIso8601String(),
+        validUntil: validUntil.toIso8601String(),
+        publishAsActive: true,
+      );
+      if (!mounted) return;
+      showTopSnackBar(
+        context,
+        message: response.message.isNotEmpty
+            ? response.message
+            : 'Coupon reused and published successfully',
+      );
+      await _fetchCoupons(showLoader: false);
+    } on ApiException catch (e) {
+      if (mounted) {
+        showTopSnackBar(context, message: e.message, isSuccess: false);
+      }
+    } catch (e) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: 'Failed to reuse coupon: $e',
+          isSuccess: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _actionCouponIds.remove(coupon.id));
+      }
     }
   }
 
@@ -225,16 +341,32 @@ class _RestaurantCouponsContentViewState
   _CouponStatusType _resolveStatusType(RestaurantCouponModel c) {
     final normalizedTab = c.tab.trim().toLowerCase();
     final normalizedStatus = c.status.trim().toUpperCase();
-    if (normalizedTab == 'active' || normalizedStatus == 'ACTIVE') {
-      return _CouponStatusType.active;
+    final normalizedDisplay = c.displayStatus.trim().toUpperCase();
+
+    if (normalizedStatus == 'EXPIRED' || normalizedDisplay == 'EXPIRED') {
+      return _CouponStatusType.expired;
+    }
+    if (normalizedStatus == 'DEACTIVATED' ||
+        normalizedStatus == 'INACTIVE' ||
+        normalizedDisplay == 'INACTIVE') {
+      return _CouponStatusType.inactive;
+    }
+    if (normalizedTab == 'expired' || normalizedTab == 'inactive') {
+      return normalizedTab == 'inactive'
+          ? _CouponStatusType.inactive
+          : _CouponStatusType.expired;
     }
     if (normalizedTab == 'scheduled' || normalizedStatus == 'SCHEDULED') {
       return _CouponStatusType.scheduled;
     }
-    if (normalizedStatus == 'EXPIRED') {
-      return _CouponStatusType.expired;
+    if (normalizedTab == 'active' || normalizedStatus == 'ACTIVE') {
+      return _CouponStatusType.active;
     }
-    return _CouponStatusType.inactive;
+    return _selectedTab == 2
+        ? _CouponStatusType.expired
+        : (_selectedTab == 1
+            ? _CouponStatusType.scheduled
+            : _CouponStatusType.active);
   }
 
   @override
@@ -349,7 +481,9 @@ class _RestaurantCouponsContentViewState
     final isSelected = _selectedTab == index;
     return GestureDetector(
       onTap: () {
+        if (_selectedTab == index) return;
         setState(() => _selectedTab = index);
+        _fetchCoupons();
       },
       child: Container(
         height: 46,
@@ -726,7 +860,7 @@ class _RestaurantCouponsContentViewState
                       ],
                     ),
                   ),
-                  if (ptsText != null) ...[
+                  if (!isMuted && ptsText != null) ...[
                     const SizedBox(width: 16),
                     RichText(
                       text: TextSpan(
@@ -751,11 +885,75 @@ class _RestaurantCouponsContentViewState
                     ),
                   ],
                   const Spacer(),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: AppColors.navy,
+                  GestureDetector(
+                    onTap: () {},
+                    behavior: HitTestBehavior.opaque,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 19,
+                        color: Color(0xFFE03131),
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 6),
+                  if (_actionCouponIds.contains(coupon.id))
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.coral,
+                      ),
+                    )
+                  else if (statusType == _CouponStatusType.expired)
+                    GestureDetector(
+                      onTap: () => _onReuseCoupon(coupon),
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          'Reuse',
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.coral,
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (statusType == _CouponStatusType.inactive)
+                    GestureDetector(
+                      onTap: () => _onActivateCoupon(coupon),
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          'Activate',
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.coral,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: AppColors.navy,
+                    ),
                 ],
               ),
             ),

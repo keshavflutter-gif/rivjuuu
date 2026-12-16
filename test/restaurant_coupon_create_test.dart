@@ -5,6 +5,7 @@ import 'package:rivjuuu/core/routes/app_router.dart';
 import 'package:rivjuuu/core/storage/token_storage_service.dart';
 import 'package:rivjuuu/data/models/restaurant/restaurant_coupon_api_model.dart';
 import 'package:rivjuuu/data/repositories/restaurant/restaurant_coupon_repository.dart';
+import 'package:rivjuuu/features/restaurant_coupons/view/restaurant_coupon_detail_page.dart';
 import 'package:rivjuuu/features/restaurant_coupons/view/restaurant_coupon_form_page.dart';
 import 'package:rivjuuu/features/restaurant_coupons/view/restaurant_coupons_page.dart';
 import 'package:rivjuuu/l10n/app_localizations.dart';
@@ -15,8 +16,17 @@ class _FakeRestaurantCouponRepository implements RestaurantCouponRepository {
   UpdateCouponRequest? lastUpdateRequest;
   String? lastUpdatedCouponId;
   String? lastAuthToken;
+  String? lastTab;
+  String? lastLocale;
   CreateCouponResponse? responseToReturn;
   CouponListResponse? listResponseToReturn;
+  CouponDetailResponse? detailResponseToReturn;
+  String? lastDetailCouponId;
+  bool? lastToggledIsActive;
+  String? lastReusedCouponId;
+  String? lastReuseValidFrom;
+  String? lastReuseValidUntil;
+  bool? lastReusePublishAsActive;
   ApiException? exceptionToThrow;
 
   @override
@@ -35,8 +45,12 @@ class _FakeRestaurantCouponRepository implements RestaurantCouponRepository {
   @override
   Future<CouponListResponse> getCoupons({
     required String authToken,
+    String tab = 'active',
+    String locale = 'en',
   }) async {
     lastAuthToken = authToken;
+    lastTab = tab;
+    lastLocale = locale;
     if (exceptionToThrow != null) {
       throw exceptionToThrow!;
     }
@@ -60,6 +74,67 @@ class _FakeRestaurantCouponRepository implements RestaurantCouponRepository {
       throw exceptionToThrow!;
     }
     return responseToReturn!;
+  }
+
+  @override
+  Future<CouponDetailResponse> getCouponDetails({
+    required String authToken,
+    required String couponId,
+    String locale = 'en',
+  }) async {
+    lastAuthToken = authToken;
+    lastDetailCouponId = couponId;
+    lastLocale = locale;
+    if (exceptionToThrow != null) {
+      throw exceptionToThrow!;
+    }
+    return detailResponseToReturn ??
+        const CouponDetailResponse(
+          success: 1,
+          message: 'Coupon details retrieved successfully',
+        );
+  }
+
+  @override
+  Future<CreateCouponResponse> toggleCouponStatus({
+    required String authToken,
+    required String couponId,
+    required bool isActive,
+  }) async {
+    lastAuthToken = authToken;
+    lastDetailCouponId = couponId;
+    lastToggledIsActive = isActive;
+    if (exceptionToThrow != null) {
+      throw exceptionToThrow!;
+    }
+    return responseToReturn ??
+        const CreateCouponResponse(
+          success: 1,
+          message: 'Coupon deactivated successfully',
+        );
+  }
+
+  @override
+  Future<CreateCouponResponse> reuseCoupon({
+    required String authToken,
+    required String couponId,
+    required String validFrom,
+    required String validUntil,
+    bool publishAsActive = true,
+  }) async {
+    lastAuthToken = authToken;
+    lastReusedCouponId = couponId;
+    lastReuseValidFrom = validFrom;
+    lastReuseValidUntil = validUntil;
+    lastReusePublishAsActive = publishAsActive;
+    if (exceptionToThrow != null) {
+      throw exceptionToThrow!;
+    }
+    return responseToReturn ??
+        const CreateCouponResponse(
+          success: 1,
+          message: 'Coupon reused and published successfully',
+        );
   }
 }
 
@@ -490,6 +565,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(fakeRepo.lastAuthToken, 'test-token-123');
+    expect(fakeRepo.lastTab, 'active');
+    expect(fakeRepo.lastLocale, 'en');
     expect(find.text('Real API Coupon'), findsOneWidget);
     expect(find.text('Active · 1'), findsOneWidget);
     // Ensure hardcoded dummy coupons are gone
@@ -499,6 +576,7 @@ void main() {
 
   test('UpdateCouponRequest serializes all expected fields', () {
     const request = UpdateCouponRequest(
+      type: 'PERCENTAGE',
       title: 'Updated 25% off',
       description: 'Updated desc',
       discountPercent: 25,
@@ -513,11 +591,20 @@ void main() {
       firstTimeOnly: false,
       termsAndConditions: 'Dine-in only.',
       pointsAwarded: 50,
-      status: 'ACTIVE',
+      publishAsActive: true,
       locale: 'en',
+      translations: [
+        CouponTranslationInput(
+          locale: 'en',
+          title: 'Updated 25% off',
+          description: 'Updated desc',
+          termsAndConditions: 'Dine-in only.',
+        ),
+      ],
     );
 
     final json = request.toJson();
+    expect(json['type'], 'PERCENTAGE');
     expect(json['title'], 'Updated 25% off');
     expect(json['discountPercent'], 25);
     expect(json['availableDays'], ['FRI', 'SAT', 'SUN']);
@@ -525,8 +612,9 @@ void main() {
     expect(json['maxUsesPerCustomer'], 2);
     expect(json['maxTotalUses'], 150);
     expect(json['pointsAwarded'], 50);
-    expect(json['status'], 'ACTIVE');
+    expect(json['publishAsActive'], true);
     expect(json['locale'], 'en');
+    expect((json['translations'] as List).length, 1);
   });
 
   testWidgets('Edit coupon calls updateCoupon API and navigates on success', (
@@ -592,9 +680,280 @@ void main() {
 
     expect(fakeRepo.lastAuthToken, 'test-token-123');
     expect(fakeRepo.lastUpdatedCouponId, 'coupon-999');
+    expect(fakeRepo.lastUpdateRequest?.type, 'PERCENTAGE');
     expect(fakeRepo.lastUpdateRequest?.title, '25% off bill');
-    expect(fakeRepo.lastUpdateRequest?.status, 'ACTIVE');
+    expect(fakeRepo.lastUpdateRequest?.publishAsActive, true);
+    expect(fakeRepo.lastUpdateRequest?.translations.length, 1);
     expect(find.text('Coupons List Page'), findsOneWidget);
+  });
+
+  test('CouponDetailResponse parses stats and recentRedemptions cleanly', () {
+    final parsed = CouponDetailResponse.fromJson({
+      'success': 1,
+      'message': 'Coupon details retrieved successfully',
+      'data': {
+        'id': 'a3634a1c-42b1-4c81-ad23-046a6c419bed',
+        'restaurantId': 'rest-1',
+        'type': 'FIXED_DISCOUNT',
+        'typeLabel': 'Fixed value',
+        'benefitLabel': 'SPECIAL',
+        'title': 'Moj Maja',
+        'description': 'Get 20% off',
+        'termsAndConditions': 'checkc',
+        'status': 'ACTIVE',
+        'displayStatus': 'ACTIVE',
+        'tab': 'active',
+        'minimumPurchaseHuf': 800,
+        'validFrom': '2026-12-14T00:00:00.000Z',
+        'validUntil': '2027-01-13T00:00:00.000Z',
+        'availableDays': ['MON', 'TUE'],
+        'startTime': '17:49',
+        'endTime': '17:49',
+        'maxUsesPerCustomer': 1,
+        'pointsAwarded': 40,
+        'stats': {
+          'views': 120,
+          'viewsDeltaPercent': 15,
+          'redemptions': 12,
+          'redemptionsDeltaPercent': 5,
+          'redemptionRate': 10,
+          'repeatGuests': 3,
+          'totalClaims': 12,
+        },
+        'recentRedemptions': [],
+      },
+    });
+
+    expect(parsed.isSuccess, true);
+    expect(parsed.data?.coupon.id, 'a3634a1c-42b1-4c81-ad23-046a6c419bed');
+    expect(parsed.data?.stats.views, 120);
+    expect(parsed.data?.stats.redemptions, 12);
+    expect(parsed.data?.stats.redemptionRate, 10);
+    expect(parsed.data?.stats.repeatGuests, 3);
+    expect(parsed.data?.recentRedemptions, isEmpty);
+  });
+
+  testWidgets('RestaurantCouponDetailPage fetches Get Coupon Details & Stats', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'auth_access_token': 'test-token-123',
+    });
+
+    const initialCoupon = RestaurantCouponModel(
+      id: 'a3634a1c-42b1-4c81-ad23-046a6c419bed',
+      restaurantId: 'rest-1',
+      type: 'FIXED_DISCOUNT',
+      typeLabel: 'Fixed value',
+      benefitLabel: 'SPECIAL',
+      title: 'Moj Maja',
+      description: 'Desc',
+      termsAndConditions: 'Terms',
+      status: 'ACTIVE',
+      displayStatus: 'ACTIVE',
+      tab: 'active',
+      minimumPurchaseHuf: 800,
+      pointsAwarded: 40,
+    );
+
+    final fakeRepo = _FakeRestaurantCouponRepository()
+      ..detailResponseToReturn = const CouponDetailResponse(
+        success: 1,
+        message: 'Coupon details retrieved successfully',
+        data: CouponDetailData(
+          coupon: initialCoupon,
+          stats: CouponStatsModel(
+            views: 320,
+            viewsDeltaPercent: 12,
+            redemptions: 18,
+            redemptionsDeltaPercent: 6,
+            redemptionRate: 5.6,
+            repeatGuests: 4,
+          ),
+          recentRedemptions: [],
+        ),
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RestaurantCouponDetailPage(
+          couponRepository: fakeRepo,
+          args: const RestaurantCouponDetailArgs(
+            coupon: initialCoupon,
+            title: 'Moj Maja',
+            shortTitle: 'Moj Maja',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fakeRepo.lastAuthToken, 'test-token-123');
+    expect(fakeRepo.lastDetailCouponId, 'a3634a1c-42b1-4c81-ad23-046a6c419bed');
+    expect(fakeRepo.lastLocale, 'en');
+    expect(find.text('320'), findsOneWidget);
+    expect(find.text('18'), findsOneWidget);
+    expect(find.text('5.6%'), findsOneWidget);
+    expect(find.text('No redemptions yet'), findsOneWidget);
+  });
+
+  testWidgets('Deactivate coupon calls toggleCouponStatus API', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'auth_access_token': 'test-token-123',
+    });
+
+    const activeCoupon = RestaurantCouponModel(
+      id: 'a3634a1c-42b1-4c81-ad23-046a6c419bed',
+      restaurantId: 'rest-1',
+      type: 'FIXED_DISCOUNT',
+      typeLabel: 'Fixed value',
+      benefitLabel: 'SPECIAL',
+      title: 'Moj Maja',
+      description: 'Desc',
+      termsAndConditions: 'Terms',
+      status: 'ACTIVE',
+      displayStatus: 'ACTIVE',
+      tab: 'active',
+    );
+
+    const deactivatedCoupon = RestaurantCouponModel(
+      id: 'a3634a1c-42b1-4c81-ad23-046a6c419bed',
+      restaurantId: 'rest-1',
+      type: 'FIXED_DISCOUNT',
+      typeLabel: 'Fixed value',
+      benefitLabel: 'SPECIAL',
+      title: 'Moj Maja',
+      description: 'Desc',
+      termsAndConditions: 'Terms',
+      status: 'DEACTIVATED',
+      displayStatus: 'INACTIVE',
+      tab: 'expired',
+    );
+
+    final fakeRepo = _FakeRestaurantCouponRepository()
+      ..detailResponseToReturn = const CouponDetailResponse(
+        success: 1,
+        message: 'Coupon details retrieved successfully',
+        data: CouponDetailData(coupon: activeCoupon),
+      )
+      ..responseToReturn = const CreateCouponResponse(
+        success: 1,
+        message: 'Coupon deactivated successfully',
+        data: deactivatedCoupon,
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RestaurantCouponDetailPage(
+          couponRepository: fakeRepo,
+          args: const RestaurantCouponDetailArgs(
+            coupon: activeCoupon,
+            title: 'Moj Maja',
+            shortTitle: 'Moj Maja',
+            initialActive: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Deactivate coupon'));
+    await tester.tap(find.text('Deactivate coupon'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(fakeRepo.lastDetailCouponId, 'a3634a1c-42b1-4c81-ad23-046a6c419bed');
+    expect(fakeRepo.lastToggledIsActive, false);
+    expect(find.text('Activate coupon'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('Activate and Reuse buttons call respective APIs in expired tab', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'auth_access_token': 'test-token-123',
+    });
+
+    const inactiveCoupon = RestaurantCouponModel(
+      id: 'inactive-1',
+      restaurantId: 'rest-1',
+      type: 'FIXED_DISCOUNT',
+      typeLabel: 'Fixed value',
+      benefitLabel: 'SPECIAL',
+      title: 'Moj Maja 123',
+      description: 'Desc',
+      termsAndConditions: 'Terms',
+      status: 'DEACTIVATED',
+      displayStatus: 'INACTIVE',
+      tab: 'expired',
+    );
+
+    const expiredCoupon = RestaurantCouponModel(
+      id: 'expired-1',
+      restaurantId: 'rest-1',
+      type: 'PERCENTAGE',
+      typeLabel: 'Percentage discount',
+      benefitLabel: '20% OFF',
+      title: 'Moj Maja',
+      description: 'Desc',
+      termsAndConditions: 'Terms',
+      status: 'EXPIRED',
+      displayStatus: 'EXPIRED',
+      tab: 'expired',
+    );
+
+    final fakeRepo = _FakeRestaurantCouponRepository()
+      ..listResponseToReturn = const CouponListResponse(
+        success: 1,
+        message: 'Coupons retrieved successfully',
+        data: CouponListData(
+          coupons: [inactiveCoupon, expiredCoupon],
+          counts: CouponListCounts(
+            active: 0,
+            scheduled: 0,
+            expiredInactive: 2,
+            total: 2,
+          ),
+        ),
+      )
+      ..responseToReturn = const CreateCouponResponse(
+        success: 1,
+        message: 'Success',
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: RestaurantCouponsContentView(
+            initialTab: 2,
+            couponRepository: fakeRepo,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Activate'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(fakeRepo.lastDetailCouponId, 'inactive-1');
+    expect(fakeRepo.lastToggledIsActive, true);
+
+    await tester.tap(find.text('Reuse'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(fakeRepo.lastReusedCouponId, 'expired-1');
+    expect(fakeRepo.lastReusePublishAsActive, true);
+    expect(fakeRepo.lastReuseValidFrom, isNotEmpty);
+    expect(fakeRepo.lastReuseValidUntil, isNotEmpty);
+
+    await tester.pump(const Duration(seconds: 4));
   });
 }
 

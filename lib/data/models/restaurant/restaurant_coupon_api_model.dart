@@ -97,6 +97,7 @@ class CreateCouponRequest {
 }
 
 class UpdateCouponRequest {
+  final String type;
   final String title;
   final String description;
   final int? discountPercent;
@@ -113,10 +114,12 @@ class UpdateCouponRequest {
   final bool firstTimeOnly;
   final String termsAndConditions;
   final int pointsAwarded;
-  final String status;
+  final bool publishAsActive;
   final String locale;
+  final List<CouponTranslationInput> translations;
 
   const UpdateCouponRequest({
+    required this.type,
     required this.title,
     required this.description,
     this.discountPercent,
@@ -133,12 +136,14 @@ class UpdateCouponRequest {
     required this.firstTimeOnly,
     required this.termsAndConditions,
     required this.pointsAwarded,
-    required this.status,
+    required this.publishAsActive,
     this.locale = 'en',
+    this.translations = const [],
   });
 
   Map<String, dynamic> toJson() {
     return {
+      'type': type,
       'title': title,
       'description': description,
       if (discountPercent != null) 'discountPercent': discountPercent,
@@ -158,8 +163,9 @@ class UpdateCouponRequest {
       'firstTimeOnly': firstTimeOnly,
       'termsAndConditions': termsAndConditions,
       'pointsAwarded': pointsAwarded,
-      'status': status,
+      'publishAsActive': publishAsActive,
       'locale': locale,
+      'translations': translations.map((e) => e.toJson()).toList(),
     };
   }
 }
@@ -488,6 +494,161 @@ class CouponListResponse {
       data: rawData is Map<String, dynamic>
           ? CouponListData.fromJson(rawData)
           : const CouponListData(),
+    );
+  }
+}
+
+class CouponStatsModel {
+  final int views;
+  final num viewsDeltaPercent;
+  final int redemptions;
+  final num redemptionsDeltaPercent;
+  final num redemptionRate;
+  final int repeatGuests;
+  final int totalClaims;
+
+  const CouponStatsModel({
+    this.views = 0,
+    this.viewsDeltaPercent = 0,
+    this.redemptions = 0,
+    this.redemptionsDeltaPercent = 0,
+    this.redemptionRate = 0,
+    this.repeatGuests = 0,
+    this.totalClaims = 0,
+  });
+
+  factory CouponStatsModel.fromJson(Map<String, dynamic> json) {
+    int parseInt(dynamic v) {
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      return int.tryParse(v?.toString() ?? '0') ?? 0;
+    }
+
+    num parseNum(dynamic v) {
+      if (v is num) return v;
+      return num.tryParse(v?.toString() ?? '0') ?? 0;
+    }
+
+    return CouponStatsModel(
+      views: parseInt(json['views']),
+      viewsDeltaPercent: parseNum(json['viewsDeltaPercent']),
+      redemptions: parseInt(json['redemptions']),
+      redemptionsDeltaPercent: parseNum(json['redemptionsDeltaPercent']),
+      redemptionRate: parseNum(json['redemptionRate']),
+      repeatGuests: parseInt(json['repeatGuests']),
+      totalClaims: parseInt(json['totalClaims']),
+    );
+  }
+}
+
+class CouponRecentRedemptionModel {
+  final String id;
+  final String customerName;
+  final String initials;
+  final String timeLabel;
+  final int pointsAwarded;
+
+  const CouponRecentRedemptionModel({
+    this.id = '',
+    required this.customerName,
+    required this.initials,
+    required this.timeLabel,
+    this.pointsAwarded = 0,
+  });
+
+  factory CouponRecentRedemptionModel.fromJson(Map<String, dynamic> json) {
+    final name = (json['customerName'] ??
+            json['userName'] ??
+            json['fullName'] ??
+            json['name'] ??
+            'Guest')
+        .toString()
+        .trim();
+    final rawInitials = (json['initials'] ?? '').toString().trim();
+    String computedInitials = rawInitials;
+    if (computedInitials.isEmpty && name.isNotEmpty) {
+      final parts = name.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+      computedInitials = parts.length >= 2
+          ? '${parts[0][0]}${parts[1][0]}'.toUpperCase()
+          : name.substring(0, name.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    final rawPoints = json['pointsAwarded'] ?? json['points'] ?? 0;
+    final pts = rawPoints is int
+        ? rawPoints
+        : (rawPoints is num
+            ? rawPoints.toInt()
+            : int.tryParse(rawPoints.toString()) ?? 0);
+
+    return CouponRecentRedemptionModel(
+      id: (json['id'] ?? '').toString(),
+      customerName: name.isNotEmpty ? name : 'Guest',
+      initials: computedInitials.isNotEmpty ? computedInitials : 'G',
+      timeLabel: (json['timeLabel'] ??
+              json['redeemedAt'] ??
+              json['createdAt'] ??
+              '')
+          .toString(),
+      pointsAwarded: pts,
+    );
+  }
+}
+
+class CouponDetailData {
+  final RestaurantCouponModel coupon;
+  final CouponStatsModel stats;
+  final List<CouponRecentRedemptionModel> recentRedemptions;
+
+  const CouponDetailData({
+    required this.coupon,
+    this.stats = const CouponStatsModel(),
+    this.recentRedemptions = const [],
+  });
+
+  factory CouponDetailData.fromJson(Map<String, dynamic> json) {
+    final rawStats = json['stats'];
+    final rawRecent = json['recentRedemptions'];
+    return CouponDetailData(
+      coupon: RestaurantCouponModel.fromJson(json),
+      stats: rawStats is Map<String, dynamic>
+          ? CouponStatsModel.fromJson(rawStats)
+          : const CouponStatsModel(),
+      recentRedemptions: rawRecent is List
+          ? rawRecent
+              .whereType<Map<String, dynamic>>()
+              .map(CouponRecentRedemptionModel.fromJson)
+              .toList()
+          : const <CouponRecentRedemptionModel>[],
+    );
+  }
+}
+
+class CouponDetailResponse {
+  final int success;
+  final String message;
+  final CouponDetailData? data;
+
+  const CouponDetailResponse({
+    required this.success,
+    required this.message,
+    this.data,
+  });
+
+  bool get isSuccess => success == 1;
+
+  factory CouponDetailResponse.fromJson(Map<String, dynamic> json) {
+    final rawSuccess = json['success'];
+    final successVal = rawSuccess is bool
+        ? (rawSuccess ? 1 : 0)
+        : (rawSuccess is int
+            ? rawSuccess
+            : int.tryParse(rawSuccess?.toString() ?? '0') ?? 0);
+    final rawData = json['data'];
+    return CouponDetailResponse(
+      success: successVal,
+      message: (json['message'] ?? '').toString(),
+      data: rawData is Map<String, dynamic>
+          ? CouponDetailData.fromJson(rawData)
+          : null,
     );
   }
 }
