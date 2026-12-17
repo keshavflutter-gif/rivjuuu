@@ -286,5 +286,47 @@ class RestaurantCouponService {
       throw ApiException(message: 'Unexpected error: $e');
     }
   }
+
+  /// Executes `POST /coupon/{id}/delete` with authToken
+  Future<DeleteCouponResponse> deleteCoupon({
+    required String authToken,
+    required String couponId,
+  }) async {
+    try {
+      final token = _cleanToken(authToken);
+      final response = await _apiClient.dio.post(
+        '${ApiEndpoints.couponList}/$couponId/delete',
+        options: Options(
+          headers: {
+            if (token.isNotEmpty) ...{
+              'Authorization': 'Bearer $token',
+              'authToken': token,
+            },
+          },
+        ),
+      );
+
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        final parsed = DeleteCouponResponse.fromJson(data);
+        if (parsed.isSuccess) {
+          return parsed;
+        }
+        throw ApiException(
+          message: parsed.message.isNotEmpty
+              ? parsed.message
+              : 'Failed to delete coupon.',
+        );
+      }
+      throw const ApiException(
+        message: 'Invalid delete coupon response format from server.',
+      );
+    } on DioException catch (dioError) {
+      throw ApiException.fromDioException(dioError);
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      throw ApiException(message: 'Unexpected error: $e');
+    }
+  }
 }
 

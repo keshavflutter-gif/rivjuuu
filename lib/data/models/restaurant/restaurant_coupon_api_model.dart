@@ -653,3 +653,31 @@ class CouponDetailResponse {
   }
 }
 
+class DeleteCouponResponse {
+  final int success;
+  final String message;
+  final String deletedId;
+
+  const DeleteCouponResponse({
+    required this.success,
+    required this.message,
+    this.deletedId = '',
+  });
+
+  bool get isSuccess => success == 1;
+
+  factory DeleteCouponResponse.fromJson(Map<String, dynamic> json) {
+    final rawSuccess = json['success'];
+    final successVal = rawSuccess is bool
+        ? (rawSuccess ? 1 : 0)
+        : (rawSuccess is int
+            ? rawSuccess
+            : int.tryParse(rawSuccess?.toString() ?? '0') ?? 0);
+    return DeleteCouponResponse(
+      success: successVal,
+      message: (json['message'] ?? '').toString(),
+      deletedId: (json['deletedId'] ?? '').toString(),
+    );
+  }
+}
+

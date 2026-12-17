@@ -26,11 +26,13 @@ class RestaurantCouponsPage extends StatelessWidget {
 class RestaurantCouponsContentView extends StatefulWidget {
   final int initialTab;
   final RestaurantCouponRepository? couponRepository;
+  final bool isActiveTab;
 
   const RestaurantCouponsContentView({
     super.key,
     this.initialTab = 0,
     this.couponRepository,
+    this.isActiveTab = true,
   });
 
   @override
@@ -47,6 +49,7 @@ class _RestaurantCouponsContentViewState
   bool _isLoading = true;
   String? _errorMessage;
   final Set<String> _actionCouponIds = {};
+  final Set<String> _deletingCouponIds = {};
   List<RestaurantCouponModel> _coupons = const [];
   CouponListCounts _counts = const CouponListCounts();
   CouponPlanSummary _planSummary = const CouponPlanSummary();
@@ -84,10 +87,18 @@ class _RestaurantCouponsContentViewState
     _couponRepository =
         widget.couponRepository ?? DefaultRestaurantCouponRepository();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && widget.isActiveTab) {
         _fetchCoupons();
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant RestaurantCouponsContentView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActiveTab && widget.isActiveTab) {
+      _fetchCoupons(showLoader: true);
+    }
   }
 
   String _tabKey(int index) {
@@ -248,6 +259,98 @@ class _RestaurantCouponsContentViewState
     } finally {
       if (mounted) {
         setState(() => _actionCouponIds.remove(coupon.id));
+      }
+    }
+  }
+
+  Future<void> _onDeleteCoupon(RestaurantCouponModel coupon) async {
+    if (coupon.id.isEmpty || _deletingCouponIds.contains(coupon.id)) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'Delete coupon',
+          style: GoogleFonts.poppins(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: AppColors.navy,
+          ),
+        ),
+        content: Text(
+          'Are you sure you want to delete "${coupon.title}"?',
+          style: GoogleFonts.poppins(
+            fontSize: 13.5,
+            color: AppColors.text,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.poppins(
+                fontWeight: FontWeight.w500,
+                color: AppColors.text,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE03131),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: Text(
+              'Delete',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final storage = await TokenStorageService.getInstance();
+    final token = await storage.getAccessToken();
+    if (token == null || token.trim().isEmpty || !mounted) return;
+
+    setState(() => _deletingCouponIds.add(coupon.id));
+    try {
+      final response = await _couponRepository.deleteCoupon(
+        authToken: token,
+        couponId: coupon.id,
+      );
+      if (!mounted) return;
+      showTopSnackBar(
+        context,
+        message: response.message.isNotEmpty
+            ? response.message
+            : 'Coupon deleted successfully',
+      );
+      await _fetchCoupons(showLoader: false);
+    } on ApiException catch (e) {
+      if (mounted) {
+        showTopSnackBar(context, message: e.message, isSuccess: false);
+      }
+    } catch (e) {
+      if (mounted) {
+        showTopSnackBar(
+          context,
+          message: 'Failed to delete coupon: $e',
+          isSuccess: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _deletingCouponIds.remove(coupon.id));
       }
     }
   }
@@ -885,21 +988,34 @@ class _RestaurantCouponsContentViewState
                     ),
                   ],
                   const Spacer(),
-                  GestureDetector(
-                    onTap: () {},
-                    behavior: HitTestBehavior.opaque,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
+                  if (_deletingCouponIds.contains(coupon.id))
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFFE03131),
+                        ),
                       ),
-                      child: Icon(
-                        Icons.delete_outline_rounded,
-                        size: 19,
-                        color: Color(0xFFE03131),
+                    )
+                  else
+                    GestureDetector(
+                      onTap: () => _onDeleteCoupon(coupon),
+                      behavior: HitTestBehavior.opaque,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 19,
+                          color: Color(0xFFE03131),
+                        ),
                       ),
                     ),
-                  ),
                   const SizedBox(width: 6),
                   if (_actionCouponIds.contains(coupon.id))
                     const SizedBox(

@@ -181,9 +181,14 @@ class _RestaurantCouponFormPageState extends State<RestaurantCouponFormPage> {
 
     if (existing != null) {
       final typeUpper = existing.type.trim().toUpperCase();
-      final mappedIndex = typeUpper == 'MENU_COMBO'
-          ? _apiTypeCodes.indexOf('MENU_DEAL')
-          : _apiTypeCodes.indexOf(typeUpper);
+      const typeAliases = <String, String>{
+        'MENU_COMBO': 'MENU_DEAL',
+        'FIXED_DISCOUNT': 'FIXED_VALUE',
+        'PERCENTAGE_DISCOUNT': 'PERCENTAGE',
+        'BOGO': 'BUY_ONE_GET_ONE',
+      };
+      final resolvedType = typeAliases[typeUpper] ?? typeUpper;
+      final mappedIndex = _apiTypeCodes.indexOf(resolvedType);
       if (mappedIndex >= 0) {
         _selectedTypeIndex = mappedIndex;
       }

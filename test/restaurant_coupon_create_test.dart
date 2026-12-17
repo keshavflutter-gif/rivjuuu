@@ -27,6 +27,8 @@ class _FakeRestaurantCouponRepository implements RestaurantCouponRepository {
   String? lastReuseValidFrom;
   String? lastReuseValidUntil;
   bool? lastReusePublishAsActive;
+  String? lastDeletedCouponId;
+  DeleteCouponResponse? deleteResponseToReturn;
   ApiException? exceptionToThrow;
 
   @override
@@ -134,6 +136,24 @@ class _FakeRestaurantCouponRepository implements RestaurantCouponRepository {
         const CreateCouponResponse(
           success: 1,
           message: 'Coupon reused and published successfully',
+        );
+  }
+
+  @override
+  Future<DeleteCouponResponse> deleteCoupon({
+    required String authToken,
+    required String couponId,
+  }) async {
+    lastAuthToken = authToken;
+    lastDeletedCouponId = couponId;
+    if (exceptionToThrow != null) {
+      throw exceptionToThrow!;
+    }
+    return deleteResponseToReturn ??
+        DeleteCouponResponse(
+          success: 1,
+          message: 'Coupon deleted successfully',
+          deletedId: couponId,
         );
   }
 }
@@ -954,6 +974,113 @@ void main() {
     expect(fakeRepo.lastReuseValidUntil, isNotEmpty);
 
     await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('Delete icon confirms and calls deleteCoupon API', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'auth_access_token': 'test-token-123',
+    });
+
+    const coupon = RestaurantCouponModel(
+      id: '6be8e8a1-a743-48cf-bcd8-5385366048e8',
+      restaurantId: 'rest-1',
+      type: 'PERCENTAGE',
+      typeLabel: 'Percentage discount',
+      benefitLabel: '20% OFF',
+      title: 'Delete Me',
+      description: 'Desc',
+      termsAndConditions: 'Terms',
+      status: 'ACTIVE',
+      displayStatus: 'ACTIVE',
+      tab: 'active',
+    );
+
+    final fakeRepo = _FakeRestaurantCouponRepository()
+      ..listResponseToReturn = const CouponListResponse(
+        success: 1,
+        message: 'Coupons retrieved successfully',
+        data: CouponListData(
+          coupons: [coupon],
+          counts: CouponListCounts(active: 1, total: 1),
+        ),
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: RestaurantCouponsContentView(couponRepository: fakeRepo),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Delete coupon'), findsOneWidget);
+    await tester.tap(find.text('Delete'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      fakeRepo.lastDeletedCouponId,
+      '6be8e8a1-a743-48cf-bcd8-5385366048e8',
+    );
+
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('Edit coupon pre-selects FIXED_DISCOUNT as Fixed value', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'auth_access_token': 'test-token-123',
+    });
+
+    const fixedCoupon = RestaurantCouponModel(
+      id: 'fixed-1',
+      restaurantId: 'rest-1',
+      type: 'FIXED_DISCOUNT',
+      typeLabel: 'Fixed value',
+      benefitLabel: 'SPECIAL',
+      title: 'Today Coupon Check',
+      description: 'Desc',
+      termsAndConditions: 'Terms',
+      status: 'ACTIVE',
+      displayStatus: 'ACTIVE',
+      tab: 'active',
+    );
+
+    final fakeRepo = _FakeRestaurantCouponRepository()
+      ..responseToReturn = const CreateCouponResponse(
+        success: 1,
+        message: 'Coupon updated successfully',
+        data: fixedCoupon,
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RestaurantCouponFormPage(
+          couponRepository: fakeRepo,
+          existingCoupon: fixedCoupon,
+        ),
+        routes: {
+          AppRoutes.restaurantCoupons: (_) => const Scaffold(
+                body: Center(child: Text('Coupons List Page')),
+              ),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(fakeRepo.lastUpdateRequest?.type, 'FIXED_VALUE');
   });
 }
 

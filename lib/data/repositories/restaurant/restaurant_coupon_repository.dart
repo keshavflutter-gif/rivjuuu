@@ -38,6 +38,11 @@ abstract class RestaurantCouponRepository {
     required String validUntil,
     bool publishAsActive = true,
   });
+
+  Future<DeleteCouponResponse> deleteCoupon({
+    required String authToken,
+    required String couponId,
+  });
 }
 
 class DefaultRestaurantCouponRepository implements RestaurantCouponRepository {
@@ -120,6 +125,17 @@ class DefaultRestaurantCouponRepository implements RestaurantCouponRepository {
       validFrom: validFrom,
       validUntil: validUntil,
       publishAsActive: publishAsActive,
+    );
+  }
+
+  @override
+  Future<DeleteCouponResponse> deleteCoupon({
+    required String authToken,
+    required String couponId,
+  }) {
+    return _service.deleteCoupon(
+      authToken: authToken,
+      couponId: couponId,
     );
   }
 }

@@ -115,7 +115,7 @@ class _RestaurantDashboardPageState extends State<RestaurantDashboardPage> {
             index: _currentNavIndex,
             children: [
               _buildDashboardContent(restaurantName, initials),
-              const RestaurantCouponsContentView(),
+              RestaurantCouponsContentView(isActiveTab: _currentNavIndex == 1),
               _buildScanPlaceholder(),
               const RestaurantActivityContentView(),
               RestaurantAccountContentView(

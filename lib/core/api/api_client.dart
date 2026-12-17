@@ -189,6 +189,9 @@ class ApiClient {
     if (RegExp(r'^/coupon/[^/]+/reuse$').hasMatch(path)) {
       return 'Reuse Expired / Inactive Coupon';
     }
+    if (RegExp(r'^/coupon/[^/]+/delete$').hasMatch(path)) {
+      return 'Delete Coupon';
+    }
     if (RegExp(r'^/coupon/[^/]+$').hasMatch(path)) {
       return method == 'GET' ? 'Coupon Detail' : 'Update Coupon';
     }
